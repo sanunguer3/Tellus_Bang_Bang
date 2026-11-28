@@ -13,6 +13,8 @@
   const KEY_CAM = 'tbb_cam';
   const KEY_ZOOM = 'tbb_zoom';
   const KEY_NOFX = 'tbb_nofx';
+  const KEY_FXSCALE = 'tbb_fxscale';
+  const KEY_CAMTARGET = 'tbb_camtarget';
   const KEY_NICK = 'tbb_nick';
   const KEY_HIST = 'tbb_hist';
   const KEY_AUDIO_MUTED = 'tbb_audio_muted';
@@ -47,6 +49,22 @@
   // Os antigos campeões padrão não podem reaparecer por save, perfil ou nuvem.
   const legacyName = n => !!T.LEGACY_NAMES && T.LEGACY_NAMES.includes(n);
   const notLegacy = c => !legacyName(c && c.n);
+
+  // Campeões seed/filler (64 combos tipo×função) existem só para preencher
+  // espaço. Apenas o dono do jogo pode vê-los, comprá-los ou usá-los.
+  T.isGameOwner = () => !!(T.user && T.user.admin);
+  const seedIds = () => {
+    if (T._seedIds) return T._seedIds;
+    const src = Array.isArray(T.SEED_RO) ? T.SEED_RO : [];
+    T._seedIds = new Set(src.map(c => c && c.id).filter(Boolean));
+    return T._seedIds;
+  };
+  T.isSeedChamp = c => {
+    if (!c) return false;
+    if (c.id && seedIds().has(c.id)) return true;
+    return typeof c.id === 'string' && c.id.indexOf('seed_') === 0;
+  };
+  T.canUseChamp = c => T.isGameOwner() || !T.isSeedChamp(c);
 
   function defaults() {
     return T.BANK
@@ -144,6 +162,11 @@
   const CZ = T.CAM_ZOOM || { min: 0.75, max: 2.4 };
   T.zoom = T.clamp(T.store.get(KEY_ZOOM, 1), CZ.min, CZ.max);
   T.noFx = T.store.get(KEY_NOFX, false) === true;
+  T.fxScale = Number(T.store.get(KEY_FXSCALE, 1));
+  if (!Number.isFinite(T.fxScale)) T.fxScale = 1;
+  T.fxScale = T.clamp(T.fxScale, 0.5, 1.8);
+  const savedCamTarget = T.store.get(KEY_CAMTARGET, 'lider');
+  T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(savedCamTarget) ? savedCamTarget : 'lider';
   T.audioMuted = T.store.get(KEY_AUDIO_MUTED, false) === true;
   T.audioVol = Number(T.store.get(KEY_AUDIO_VOL, 0.7));
   if (!Number.isFinite(T.audioVol)) T.audioVol = 0.7;
@@ -191,8 +214,10 @@
     if (T.updateKeyLabels) T.updateKeyLabels();
   };
   T.zoomFocus = 0;               // término do foco extra na ultimate
+  T._focus = null;
   T.panX = 0;
   T.panY = 0;
+  T.gameSpeed = 1;               // multiplicador de velocidade da simulação (1/2/3/4/5/10)
 
   // Modo história: progresso separado do elenco normal. Os campeões são os
   // mesmos, mas nível, pontos, XP e cor são próprios deste modo.
@@ -205,14 +230,18 @@
     '': '🚫 Sem filtro',
     prata: '🥈 Prata',
     dourado: '🥇 Dourado',
-    cor: '🎨 Cor fixa'
+    cor: '🎨 Cor fixa',
+    aleatoria: '🎲 Aleatória',
+    rgb: '🌈 RGB'
   };
   // Cosméticos só se compram na Loja; a Coleção apenas mostra a cor já travada.
   T.HIST_SKINS = {
-    '': { n: T.HIST_SHINY[''], price: 60 },
-    prata: { n: T.HIST_SHINY.prata, price: 120 },
-    dourado: { n: T.HIST_SHINY.dourado, price: 200 },
-    cor: { n: T.HIST_SHINY.cor, price: 280 }
+    '': { n: T.HIST_SHINY[''], price: 60, type: 'skin' },
+    prata: { n: T.HIST_SHINY.prata, price: 120, type: 'skin' },
+    dourado: { n: T.HIST_SHINY.dourado, price: 200, type: 'skin' },
+    cor: { n: T.HIST_SHINY.cor, price: 280, type: 'cor' },
+    aleatoria: { n: T.HIST_SHINY.aleatoria, price: 140, type: 'cor' },
+    rgb: { n: T.HIST_SHINY.rgb, price: 320, type: 'cor' }
   };
   T.HIST_STATS = [
     ['hp', '❤️ Vida'], ['atk', '⚔️ Ataque'], ['spd', '👟 Velocidade'],
@@ -224,7 +253,7 @@
       lvl: T.lvlOf(c),
       xp: Math.max(0, Math.floor(T.num(c && c.xp, 0))),
       up: Object.assign({}, c && c.up ? c.up : {}),
-      shiny: (c && Object.hasOwn(T.SHINY, c.shiny) && c.shiny !== 'rgb') ? c.shiny : '',
+      shiny: (c && Object.hasOwn(T.SHINY, c.shiny)) ? c.shiny : '',
       hue: Math.floor(Math.random() * 360)
     };
   }
@@ -234,17 +263,18 @@
     return {
       aventura: { runs: 0, coins: 0, xp: 0 },
       infinito: { runs: 0, coins: 0, xp: 0, bestRound: 0, bestWins: 0 },
-      sobrevivencia: { runs: 0, coins: 0, xp: 0, bestTime: 0, bestKills: 0 }
+      sobrevivencia: { runs: 0, coins: 0, xp: 0, bestTime: 0, bestKills: 0 },
+      chefe: { runs: 0, coins: 0, xp: 0, bestWins: 0 }
     };
   }
 
   function loadHistModes(raw) {
     const out = freshHistModes();
     if (!raw || typeof raw !== 'object') return out;
-    ['aventura', 'infinito', 'sobrevivencia'].forEach(k => {
+    ['aventura', 'infinito', 'sobrevivencia', 'chefe'].forEach(k => {
       const s = raw[k];
       if (!s || typeof s !== 'object') return;
-      out[k] = {
+      out[k] = Object.assign({}, out[k], {
         runs: Math.max(0, Math.floor(T.num(s.runs, 0))),
         coins: Math.max(0, Math.floor(T.num(s.coins, 0))),
         xp: Math.max(0, Math.floor(T.num(s.xp, 0))),
@@ -252,7 +282,7 @@
         bestWins: Math.max(0, Math.floor(T.num(s.bestWins, 0))),
         bestTime: Math.max(0, Math.floor(T.num(s.bestTime, 0))),
         bestKills: Math.max(0, Math.floor(T.num(s.bestKills, 0)))
-      };
+      });
     });
     return out;
   }
@@ -267,7 +297,9 @@
       modes: freshHistModes(),
       owned: {},
       chars: {},
-      wins: 0
+      wins: 0,
+      bosses: {},
+      bossSel: ''
     };
   }
 
@@ -280,11 +312,23 @@
     h.coins = Math.max(0, Math.floor(T.num(raw.coins, 0)));
     h.stage = T.clamp(Math.floor(T.num(raw.stage, 1)), 1, 999);
     h.wins = Math.max(0, Math.floor(T.num(raw.wins, 0)));
-    h.tab = Object.hasOwn({ loja: 1, aventura: 1, colecao: 1 }, raw.tab) ? raw.tab : 'aventura';
-    h.mode = Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1 }, raw.mode) ? raw.mode : 'aventura';
+    h.tab = Object.hasOwn({ aventura: 1, chefe: 1, roguelike: 1, sobrevivencia: 1, loja: 1, colecao: 1 }, raw.tab) ? raw.tab : 'aventura';
+    h.mode = Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1, chefe: 1 }, raw.mode) ? raw.mode : 'aventura';
     h.modes = loadHistModes(raw.modes);
     h.owned = {};
     h.chars = {};
+    h.bosses = {};
+    h.bossSel = typeof raw.bossSel === 'string' ? raw.bossSel : '';
+    if (raw.bosses && typeof raw.bosses === 'object' && !Array.isArray(raw.bosses)) {
+      Object.keys(raw.bosses).forEach(n => {
+        const b = raw.bosses[n];
+        if (!b || typeof b !== 'object') return;
+        h.bosses[n] = {
+          evo: Math.max(0, Math.min(20, Math.floor(T.num(b.evo, 0)))),
+          wins: Math.max(0, Math.floor(T.num(b.wins, 0)))
+        };
+      });
+    }
     const names = Array.isArray(raw.owned) ? raw.owned : Object.keys(raw.owned || {});
     names.forEach(n => {
       if (typeof n !== 'string' || legacyName(n) || !T.RO.some(c => c.n === n)) return;
@@ -315,13 +359,64 @@
     scheduleProfileSync();
   };
 
+  T.reloadScopedState = () => {
+    // Recarrega estado do escopo de armazenamento atual (guest ou uid).
+    T.nick = String(T.store.get(KEY_NICK, '') || '').slice(0, 16);
+    T.RO = loadRoster();
+    T.tagOv = {};
+    T.pickNames = (() => {
+      const saved = T.store.get(KEY_PICK, []);
+      if (!Array.isArray(saved)) return [];
+      const seen = new Set();
+      return saved.filter(n => {
+        if (typeof n !== 'string' || seen.has(n) || legacyName(n)) return false;
+        seen.add(n);
+        return T.RO.some(c => c.n === n);
+      }).slice(0, 3);
+    })();
+    T.nT = T.clamp(T.store.get(KEY_TEAMS, 2), 2, 4) | 0;
+    const savedTheme = T.store.get(KEY_THEME, 'auto');
+    T.theme = ['auto', 'light', 'dark'].includes(savedTheme) ? savedTheme : 'auto';
+    const savedMode = T.store.get(KEY_MODE, 'classico');
+    T.mode = Object.hasOwn(T.MODES, savedMode) ? savedMode : 'classico';
+    const savedAI = T.store.get(KEY_AI, 'normal');
+    T.aiLevel = Object.hasOwn(T.AI_LEVELS, savedAI) ? savedAI : 'normal';
+    const savedArena = T.store.get(KEY_ARENA, 'random');
+    T.arenaPick = savedArena === 'random' || T.ARENAS.some(a => a.id === savedArena) ? savedArena : 'random';
+    T.camMode = T.store.get(KEY_CAM, 'fixa') === 'seguir' ? 'seguir' : 'fixa';
+    const CZ = T.CAM_ZOOM || { min: 0.75, max: 2.4 };
+    T.zoom = T.clamp(T.store.get(KEY_ZOOM, 1), CZ.min, CZ.max);
+    T.noFx = T.store.get(KEY_NOFX, false) === true;
+    T.fxScale = Number(T.store.get(KEY_FXSCALE, 1));
+    if (!Number.isFinite(T.fxScale)) T.fxScale = 1;
+    T.fxScale = T.clamp(T.fxScale, 0.5, 1.8);
+    const savedCamTarget = T.store.get(KEY_CAMTARGET, 'lider');
+    T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(savedCamTarget) ? savedCamTarget : 'lider';
+    T.audioMuted = T.store.get(KEY_AUDIO_MUTED, false) === true;
+    T.audioVol = Number(T.store.get(KEY_AUDIO_VOL, 0.7));
+    if (!Number.isFinite(T.audioVol)) T.audioVol = 0.7;
+    T.audioVol = T.clamp(T.audioVol, 0, 1);
+    T.sfxVol = Number(T.store.get(KEY_SFX_VOL, 1));
+    T.musicVol = Number(T.store.get(KEY_MUSIC_VOL, 1));
+    if (!Number.isFinite(T.sfxVol)) T.sfxVol = 1;
+    if (!Number.isFinite(T.musicVol)) T.musicVol = 1;
+    T.sfxVol = T.clamp(T.sfxVol, 0, 1);
+    T.musicVol = T.clamp(T.musicVol, 0, 1);
+    T.keys = T.normalizeKeys(T.store.get(KEY_KEYS, null));
+    T.hist = loadHist();
+    T.meta = { v: 1, wins: 0, battles: 0, pulls: 0, vortex: 0, objects: 0, dmg: 0 };
+    if (T.updateKeyLabels) T.updateKeyLabels();
+    if (T.applyTheme) T.applyTheme();
+    if (T.audio && T.audio.sync) T.audio.sync();
+  };
+
   T.saveHist = () => {
     T.store.set(KEY_HIST, T.hist);
     scheduleProfileSync();
   };
 
   T.histSetMode = mode => {
-    if (!Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1 }, mode)) return;
+    if (!Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1, chefe: 1 }, mode)) return;
     T.hist.mode = mode;
     T.saveHist();
     if (T.renderHistory) T.renderHistory();
@@ -341,6 +436,16 @@
     if (!name || !T.byName(name)) return false;
     T.hist.owned[name] = true;
     T.histRec(name);
+  };
+
+  T.histBossRec = name => {
+    if (!name) return { evo: 0, wins: 0 };
+    if (!T.hist.bosses || typeof T.hist.bosses !== 'object') T.hist.bosses = {};
+    if (!T.hist.bosses[name]) T.hist.bosses[name] = { evo: 0, wins: 0 };
+    const b = T.hist.bosses[name];
+    b.evo = Math.max(0, Math.min(20, Math.floor(T.num(b.evo, 0))));
+    b.wins = Math.max(0, Math.floor(T.num(b.wins, 0)));
+    return b;
   };
 
   T.histBuild = c => {
@@ -372,7 +477,7 @@
   // Estar no elenco normal NÃO dá posse aqui: os outros são comprados na loja.
   T.histSyncRoster = () => {
     let added = false;
-    T.RO.filter(c => !T.isCreature(c) && T.hist.owned[c.n]).forEach(c => {
+    T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && T.hist.owned[c.n]).forEach(c => {
       if (!T.hist.chars[c.n]) {
         T.hist.chars[c.n] = histChar(c);
         added = true;
@@ -394,6 +499,8 @@
     camMode: T.camMode,
     zoom: T.zoom,
     noFx: T.noFx,
+    fxScale: T.fxScale,
+    camTarget: T.camTarget,
     audioMuted: T.audioMuted,
     audioVol: T.audioVol,
     audioSfxVol: T.sfxVol,
@@ -435,6 +542,11 @@
     if (data.camMode === 'fixa' || data.camMode === 'seguir') T.camMode = data.camMode;
     if (data.zoom != null) T.zoom = T.clamp(data.zoom, CZ.min, CZ.max);
     if (data.noFx != null) T.noFx = data.noFx === true;
+    if (data.fxScale != null) {
+      const fs = Number(data.fxScale);
+      if (Number.isFinite(fs)) T.fxScale = T.clamp(fs, 0.5, 1.8);
+    }
+    if (['lider', 'baixo', 'perto', 'centro'].includes(data.camTarget)) T.camTarget = data.camTarget;
     if (data.audioMuted != null) T.audioMuted = data.audioMuted === true;
     if (data.audioVol != null) {
       const av = Number(data.audioVol);
@@ -460,12 +572,25 @@
         coins: Math.max(0, Math.floor(T.num(data.hist.coins, h.coins || 0))),
         stage: T.clamp(Math.floor(T.num(data.hist.stage, h.stage || 1)), 1, 999),
         wins: Math.max(0, Math.floor(T.num(data.hist.wins, h.wins || 0))),
-        tab: Object.hasOwn({ loja: 1, aventura: 1, colecao: 1 }, data.hist.tab) ? data.hist.tab : 'aventura',
-        mode: Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1 }, data.hist.mode) ? data.hist.mode : 'aventura',
+        tab: Object.hasOwn({ aventura: 1, chefe: 1, roguelike: 1, sobrevivencia: 1, loja: 1, colecao: 1 }, data.hist.tab) ? data.hist.tab : 'aventura',
+        mode: Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1, chefe: 1 }, data.hist.mode) ? data.hist.mode : 'aventura',
         modes: loadHistModes(data.hist.modes),
         owned: {},
-        chars: {}
+        chars: {},
+        bosses: {},
+        bossSel: typeof data.hist.bossSel === 'string' ? data.hist.bossSel : (typeof h.bossSel === 'string' ? h.bossSel : '')
       };
+      const srcBosses = (data.hist.bosses && typeof data.hist.bosses === 'object' && !Array.isArray(data.hist.bosses))
+        ? data.hist.bosses
+        : (h.bosses && typeof h.bosses === 'object' && !Array.isArray(h.bosses) ? h.bosses : {});
+      Object.keys(srcBosses).forEach(n => {
+        const b = srcBosses[n];
+        if (!b || typeof b !== 'object') return;
+        T.hist.bosses[n] = {
+          evo: Math.max(0, Math.min(20, Math.floor(T.num(b.evo, 0)))),
+          wins: Math.max(0, Math.floor(T.num(b.wins, 0)))
+        };
+      });
       const names = Array.isArray(data.hist.owned) ? data.hist.owned : Object.keys(data.hist.owned || {});
       names.forEach(n => {
         if (typeof n !== 'string' || legacyName(n) || !T.RO.some(c => c.n === n)) return;
@@ -500,6 +625,8 @@
     T.store.set(KEY_CAM, T.camMode);
     T.store.set(KEY_ZOOM, T.zoom);
     T.store.set(KEY_NOFX, T.noFx);
+    T.store.set(KEY_FXSCALE, T.fxScale);
+    T.store.set(KEY_CAMTARGET, T.camTarget);
     T.store.set(KEY_AUDIO_MUTED, T.audioMuted);
     T.store.set(KEY_AUDIO_VOL, T.audioVol);
     T.store.set(KEY_SFX_VOL, T.sfxVol);
@@ -553,6 +680,8 @@
     T.store.set(KEY_CAM, T.camMode);
     T.store.set(KEY_ZOOM, T.zoom);
     T.store.set(KEY_NOFX, T.noFx);
+    T.store.set(KEY_FXSCALE, T.fxScale);
+    T.store.set(KEY_CAMTARGET, T.camTarget);
     T.store.set(KEY_AUDIO_MUTED, T.audioMuted);
     T.store.set(KEY_AUDIO_VOL, T.audioVol);
     T.store.set(KEY_SFX_VOL, T.sfxVol);
@@ -607,10 +736,24 @@
 
   T.toggleNoFx = () => T.setNoFx(!T.noFx);
 
+  T.setFxScale = value => {
+    const v = Number(value);
+    T.fxScale = T.clamp(Number.isFinite(v) ? v : 1, 0.5, 1.8);
+    T.saveSettings();
+    return T.fxScale;
+  };
+
+  T.setCamTarget = target => {
+    T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(target) ? target : 'lider';
+    T.saveSettings();
+    return T.camTarget;
+  };
+
   // Volta a enquadrar a arena e cancela qualquer foco/pan ativo.
   T.resetCamera = () => {
     T.panX = T.panY = 0;
     T.zoomFocus = 0;
+    T._focus = null;
     T.setZoom(1);
   };
 
@@ -632,8 +775,34 @@
   };
 
   // Foco curto na ultimate do líder selecionado.
-  T.focusCamera = seconds => {
-    T.zoomFocus = performance.now() + Math.max(0, seconds || 0) * 1000;
+  T.focusCamera = (seconds, opts) => {
+    const dur = Math.max(0, seconds || 0) * 1000;
+    const now = performance.now();
+    const o = opts || {};
+    const mag = Number.isFinite(o.mag) ? o.mag : 1;
+    const x = Number.isFinite(o.x) ? o.x : null;
+    const y = Number.isFinite(o.y) ? o.y : null;
+    // Mantém o foco mais forte/recente, mas sempre com transição suave.
+    if (!T._focus || now >= T._focus.end || mag >= (T._focus.mag || 0)) {
+      T._focus = { start: now, end: now + dur, dur, mag, x, y };
+    } else if (now + dur > T._focus.end) {
+      T._focus.end = now + dur;
+      T._focus.dur = Math.max(T._focus.dur, dur);
+    }
+    T.zoomFocus = T._focus.end;
+  };
+
+  T.focusStrength = (now) => {
+    const f = T._focus;
+    if (!f) return 0;
+    const t = Number.isFinite(now) ? now : performance.now();
+    if (t >= f.end) { T._focus = null; T.zoomFocus = 0; return 0; }
+    const dur = Math.max(1, f.dur || (f.end - f.start) || 1);
+    const p = T.clamp((t - f.start) / dur, 0, 1);
+    // Ease-in/out suave: sobe rápido, desce devagar.
+    const easeIn = 1 - Math.pow(1 - Math.min(1, p / 0.18), 3);
+    const easeOut = 1 - Math.pow(Math.max(0, (p - 0.18) / 0.82), 2);
+    return T.clamp(easeIn * easeOut, 0, 1) * T.clamp(f.mag || 1, 0, 1.5);
   };
 
   // Importa o banco local (hoje vazio: os campeões vêm da nuvem).
@@ -649,6 +818,11 @@
   };
 
   T.addPick = name => {
+    const c = T.byName(name);
+    if (c && !T.canUseChamp(c)) {
+      T.toast('Este campeão está indisponível.', 'warn');
+      return false;
+    }
     if (T.pickNames.includes(name)) {
       T.pickNames = T.pickNames.filter(n => n !== name);
     } else if (T.pickNames.length >= 3) {
@@ -667,7 +841,7 @@
   };
 
   T.show = id => {
-    ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hloja', 'hcolecao', 'pvp'].forEach(name => {
+    ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'].forEach(name => {
       const el = T.$('#' + name);
       if (!el) return;
       el.style.display = name === id ? ((name === 'home' || name === 'g') ? 'flex' : 'block') : 'none';
@@ -780,7 +954,11 @@
     const user = register
       ? await FB.signUp(email, password, nome)
       : await FB.signIn(email, password);
+    const prevUid = T.user && T.user.uid;
     T.setUser(user);
+    if (T.user.uid !== prevUid && T.reloadScopedState) T.reloadScopedState();
+    if (T.user.nome) { T.nick = T.user.nome; T.store.set(KEY_NICK, T.nick); }
+    if (T.renderLogin) T.renderLogin();
 
     // O Auth já concluiu. Se o Firestore negar o perfil, a conta continua
     // conectada — só avisamos em vez de transformar isso em erro de login.
@@ -804,9 +982,13 @@
   T.logoutAccount = async () => {
     const FB = window.FB;
     if (FB && FB.signOut) await FB.signOut();
+    const prevUid = T.user && T.user.uid;
     T.setUser(null);
+    if (prevUid && T.reloadScopedState) T.reloadScopedState();
     T.cloudStatus('salve neste navegador', 'warn');
     if (T.renderLogin) T.renderLogin();
+    if (T.renderMenu) T.renderMenu();
+    if (T.renderHistory) T.renderHistory();
   };
 
   T.loadCloud = async () => {
@@ -818,7 +1000,10 @@
       // estado inicial (null). Usa o UID atual quando ele já existe.
       const uid = (window.FBU && window.FBU()) || '';
       const user = uid ? T.user : await FB.ready;
+      const prevUid = T.user && T.user.uid;
       if (user && T.setUser) T.setUser(user);
+      if (T.user.signed && T.user.uid !== prevUid && T.reloadScopedState) T.reloadScopedState();
+      if (T.user.nome) { T.nick = T.user.nome; T.store.set(KEY_NICK, T.nick); }
       if ((uid || user) && T.user.signed) await T.syncProfile(false);
       const list = await FB.load();
       const result = T.mergeCloud(list);

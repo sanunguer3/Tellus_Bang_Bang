@@ -16,16 +16,16 @@
 
   // Os comuns disponíveis vêm da nuvem (já mesclados no elenco), nunca do código.
   function starterPool() {
-    return T.RO.filter(c => c.r === 'comum' && !T.isCreature(c));
+    return T.RO.filter(c => c.r === 'comum' && !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
   }
 
   // Aventura, Loja e Coleção são páginas separadas, mas agora vivem dentro da
   // navegação global (js/nav.js). O Voltar do jogo e do navegador usa a mesma
   // pilha e restaura página, scroll e progresso.
-  const PAGES = ['aventura', 'loja', 'colecao'];
-  const screenOf = page => page === 'loja' ? 'hloja' : page === 'colecao' ? 'hcolecao' : 'hist';
-  const pageOfScreen = s => s === 'hist' ? 'aventura' : s === 'hloja' ? 'loja' : s === 'hcolecao' ? 'colecao' : null;
-  const histScroll = { aventura: 0, loja: 0, colecao: 0 };
+  const PAGES = ['aventura', 'chefe', 'roguelike', 'sobrevivencia', 'loja', 'colecao'];
+  const screenOf = page => page === 'roguelike' ? 'hrogue' : page === 'chefe' ? 'hchefe' : page === 'sobrevivencia' ? 'hsurv' : page === 'loja' ? 'hloja' : page === 'colecao' ? 'hcolecao' : 'hist';
+  const pageOfScreen = s => s === 'hist' ? 'aventura' : s === 'hrogue' ? 'roguelike' : s === 'hchefe' ? 'chefe' : s === 'hsurv' ? 'sobrevivencia' : s === 'hloja' ? 'loja' : s === 'hcolecao' ? 'colecao' : null;
+  const histScroll = { aventura: 0, chefe: 0, roguelike: 0, sobrevivencia: 0, loja: 0, colecao: 0 };
 
   function go(page, opts) {
     opts = opts || {};
@@ -55,29 +55,32 @@
   // Sempre que uma tela da história entra (clique, Voltar ou URL), mantém
   // aba, render e modo em sincronia.
   T.nav.onApply = (screen, prev, opts) => {
-    const page = pageOfScreen(screen);
-    if (!page) return;
-    const from = pageOfScreen(prev);
-    if (from && from !== page) {
-      const old = $('#' + prev);
-      if (old) histScroll[from] = old.scrollTop || 0;
-    }
-    if (T.hist.tab !== page) {
-      T.hist.tab = page;
-      T.saveHist();
+    try {
+      const page = pageOfScreen(screen);
+      if (!page) return;
+      const from = pageOfScreen(prev);
+      if (from && from !== page) {
+        const old = $('#' + prev);
+        if (old) histScroll[from] = old.scrollTop || 0;
+      }
+      if (T.hist.tab !== page) {
+        T.hist.tab = page;
+        T.saveHist();
+      }
       T.renderHistory();
-    } else if (opts.fromHash || opts.fromBoot) {
-      T.renderHistory();
+      const el = $('#' + screen);
+      if (el) el.scrollTop = histScroll[page] || 0;
+      if (T.setMode && T.mode !== 'historia') T.setMode('historia');
+    } catch (err) {
+      console.error('hist onApply falhou', err);
+      if (T.toast) T.toast('Erro na História: ' + (err && err.message || err), 'warn', 4500);
     }
-    const el = $('#' + screen);
-    if (el) el.scrollTop = histScroll[page] || 0;
-    if (T.setMode && T.mode !== 'historia') T.setMode('historia');
   };
 
   // Ao abrir direto numa rota de loja/coleção sem campeões, volta para a
   // aventura, que é a única página permitida no início.
   T.histFixBoot = () => {
-    if ((T.screen === 'hloja' || T.screen === 'hcolecao') && ownCount() === 0) {
+    if ((T.screen === 'hloja' || T.screen === 'hcolecao' || T.screen === 'hrogue' || T.screen === 'hchefe' || T.screen === 'hsurv') && ownCount() === 0) {
       T.hist.tab = 'aventura';
       T.saveHist();
       T.nav.reset('hist');
@@ -98,7 +101,7 @@
   }
 
   function ownedChampions() {
-    return T.RO.filter(c => !T.isCreature(c) && T.hist.owned[c.n]);
+    return T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && T.hist.owned[c.n] && T.canUseChamp(c));
   }
 
   function shopCard(c) {
@@ -150,8 +153,8 @@
       `<div class="hpts"><span>Pontos de status</span>` +
       `<span class="chip${free ? '' : ' off'}">${free} livre(s) · ${used}/${li.points}</span></div>` +
       `<div class="hstats">${stats}</div>` +
-      `<div class="setup-h">Cor fixa</div>` +
-      `<div class="row tight hfilters"><span class="chip" title="Compre outra cor na Loja">${skin}</span></div>` +
+      `<div class="setup-h">Aparência</div>` +
+      `<div class="row tight hfilters"><span class="chip" title="Compre ou altere na Loja">${skin}</span></div>` +
       `</div>`;
   }
 
@@ -177,25 +180,62 @@
       `</div></div></div>`;
   }
 
-  const HIST_MODES = [
-    { id: 'aventura', icon: '📖', label: 'Aventura', desc: 'Estágios com times cada vez mais fortes.' },
-    { id: 'infinito', icon: '♾️', label: 'Infinito', desc: 'Rodadas sem fim: mais difícil, recompensa maior e escala mais rápido.' },
-    { id: 'sobrevivencia', icon: '🧟', label: 'Sobrevivência', desc: 'Criaturas fracas e minibosses: ganhe pouco por segundo e por inimigo.' }
-  ];
+  const ensureDefaultBoss = () => {
+    try {
+      let br = (T.RO || []).filter(T.isBoss);
+      if (br.length) return br;
+      const base = {
+        n: 'Guardião', t: 'terra', f: 'lutador', r: 'lendario', tag: 'tank', p: 'corajosa',
+        kind: 'chefe', lvl: 1, xp: 0, bossHp: 1000, bossEvo: 0,
+        up: { hp: 30, atk: 20, spd: 5, dod: 5, crit: 5, obe: 5 },
+        sks: [
+          { n: 'Soco', tier: 'normal', cat: 'dano', mode: 'contato', alvo: 'enemy', mult: 1.4, hits: 1, gap: 0.4, rng: 120, pspd: 230, rad: 80, cd: 4, ef: { push: 1 }, efv: { push: { p: 1 } } },
+          { n: 'Pisão', tier: 'media', cat: 'dano', mode: 'contato', alvo: 'enemy', mult: 1.8, hits: 1, gap: 0.4, rng: 120, pspd: 230, rad: 120, cd: 9, ef: { area: 1, slow: 1 }, efv: { slow: { d: 2, p: 0.25 } } },
+          { n: 'Rocha', tier: 'ultimate', cat: 'dano', mode: 'proj', alvo: 'enemy', mult: 2.2, hits: 1, gap: 0.4, rng: 320, pspd: 220, rad: 90, cd: 12, ef: { area: 1, paralyze: 1 }, efv: { paralyze: { d: 1.2 } } }
+        ]
+      };
+      const c = T.san(T.norm(T.clone(base)));
+      if (c && !T.RO.some(x => x.n === c.n)) { T.RO.push(c); if (T.saveRoster) T.saveRoster(); }
+      return (T.RO || []).filter(T.isBoss);
+    } catch (err) {
+      console.error('ensureDefaultBoss falhou', err);
+      return (T.RO || []).filter(T.isBoss);
+    }
+  };
+  const bossRoster = () => {
+    try {
+      const br = (T.RO || []).filter(T.isBoss);
+      return br.length ? br : ensureDefaultBoss();
+    } catch (err) {
+      console.error('bossRoster falhou', err);
+      return [];
+    }
+  };
+  const bossCycle = stage => (((Math.max(1, stage) - 1) % 10) + 1);
+  const bossTier = stage => Math.floor((Math.max(1, stage) - 1) / 10);
 
   function modeInfo(mode) {
     const stage = T.hist.stage;
     const cfg = (T.HIST_REWARD || {});
     if (mode === 'infinito') {
-      const c = cfg.infinito || {};
       return {
-        title: '♾️ Infinito',
-        desc: 'Dificuldade sobe a cada rodada. Vitória rende 🪙 ' +
-          ((c.coinBase || 18) + (c.coinRound || 10) + 2) + ' e ' +
-          ((c.xpBase || 10) + (c.xpRound || 5)) + ' XP na rodada 1, e cresce mais depressa.',
-        button: '♾️ Começar sequência',
-        record: 'Melhor rodada ' + ((T.hist.modes.infinito || {}).bestRound || 0) +
-          ' · ' + ((T.hist.modes.infinito || {}).bestWins || 0) + ' vitórias'
+        title: '♾️ Calamidade',
+        desc: 'Sobreviva o máximo que puder! Inimigos começam fracos e ficam mais fortes aos poucos. Eles deixam energia que vira XP; ao subir de nível, escolha melhorias exclusivas. Campeões aparecem como chefes e, depois de derrotados, entram na horda.',
+        button: '♾️ Começar Calamidade',
+        record: 'Melhor nível ' + ((T.hist.modes.infinito || {}).bestRound || 0) +
+          ' · ' + ((T.hist.modes.infinito || {}).bestWins || 0) + ' chefes · ' + ((T.hist.modes.infinito || {}).bestTime || 0) + 's'
+      };
+    }
+    if (mode === 'chefe') {
+      const br = bossRoster();
+      const sel = br.find(c => c.n === T.hist.bossSel) || br[0] || null;
+      const rec = sel && T.histBossRec ? T.histBossRec(sel.n) : { evo: 0, wins: 0 };
+      return {
+        title: '👑 Batalha de Chefe',
+        desc: 'Escolha um chefe e lute no modo dedicado. O chefe fica no centro, começa a se mover após 20s ou ao perder 20% de vida, ganha poder e libera habilidade a cada 20% de vida perdida. Começa com 2 habilidades e tem ~1000 de vida, evoluindo até 20 vezes ao ser derrotado.',
+        button: sel ? '👑 Lutar contra ' + sel.n : 'Crie um chefe no editor',
+        record: sel ? (sel.n + ' · evolução ' + rec.evo + '/20 · ' + rec.wins + ' vitória(s)') : 'Nenhum chefe disponível',
+        boss: sel
       };
     }
     if (mode === 'sobrevivencia') {
@@ -210,30 +250,53 @@
           's · ' + ((T.hist.modes.sobrevivencia || {}).bestKills || 0) + ' mortes'
       };
     }
-    const foes = Math.min(4, 2 + Math.floor((stage - 1) / 5));
-    const ai = stage >= 12 ? 'brutal' : stage >= 7 ? 'dificil' : stage >= 3 ? 'normal' : 'facil';
+    const cycle = bossCycle(stage);
+    const tier = bossTier(stage);
+    const isBoss = cycle === 10;
+    const foes = isBoss ? (1 + Math.min(3, 1 + Math.floor(cycle / 4))) : Math.min(4, 2 + Math.floor((cycle - 1) / 4));
+    const ai = cycle >= 10 ? 'brutal' : cycle >= 8 ? 'dificil' : cycle >= 5 ? 'normal' : (tier > 0 ? 'normal' : 'facil');
+    const br = bossRoster();
+    const selBoss = br.find(c => c.n === T.hist.bossSel) || br[0] || null;
     return {
-      title: '⚔️ Estágio ' + stage,
-      desc: foes + ' time(s) inimigo(s) · IA ' + T.AI_LEVELS[ai].icon + ' ' + T.AI_LEVELS[ai].n +
-        '. Vitória: 🪙 ' + (25 + stage * 8) + ' · ' + (10 + stage * 2) +
-        ' XP para todo o time usado.',
-      button: '⚔️ Lutar estágio ' + stage,
-      record: '🏆 ' + T.hist.wins + ' vitórias'
+      title: isBoss ? '👑 Estágio ' + stage + ' · Chefe' : '⚔️ Estágio ' + stage,
+      desc: isBoss
+        ? 'Mini boss da aventura! ' + (selBoss ? selBoss.n : 'Chefe') + ' aparece com ' + Math.max(0, foes - 1) + ' campeão(ões). Na aventura o chefe vem mais fraco que no modo Batalha de Chefe. Vitória: 🪙 ' + (25 + stage * 8) + ' · ' + (10 + stage * 2) + ' XP.'
+        : foes + ' time(s) inimigo(s) · IA ' + T.AI_LEVELS[ai].icon + ' ' + T.AI_LEVELS[ai].n +
+          ' · ciclo ' + cycle + '/10' + (tier ? ' (tier ' + (tier + 1) + ')' : '') +
+          '. Vitória: 🪙 ' + (25 + stage * 8) + ' · ' + (10 + stage * 2) +
+          ' XP para todo o time usado.',
+      button: isBoss ? '👑 Enfrentar chefe' : '⚔️ Lutar estágio ' + stage,
+      record: '🏆 ' + T.hist.wins + ' vitórias',
+      bossStage: isBoss,
+      boss: selBoss
     };
+  }
+
+  function renderBossSelect(show) {
+    if (!show) return '';
+    const br = bossRoster();
+    if (!br.length) return `<div class="note warn">Nenhum chefe criado ainda. Vá em <b>Campeões</b> e crie uma ficha de chefe (kind 👑 Chefe).</div>`;
+    if (!T.hist.bossSel || !br.some(c => c.n === T.hist.bossSel)) T.hist.bossSel = br[0].n;
+    return `<div class="setup-box wide"><div class="setup-h">Escolha o chefe</div>` +
+      `<div class="grid hgrid">` + br.map(c => {
+        const rec = T.histBossRec ? T.histBossRec(c.n) : { evo: 0, wins: 0 };
+        const on = c.n === T.hist.bossSel;
+        const hp = (T.BOSS.baseHp || 1000) + rec.evo * (T.BOSS.hpPerEvo || 120);
+        return `<div class="card ${on ? 'pick' : ''}" data-bossselect="${esc(c.n)}" tabindex="0" role="button" aria-pressed="${on}">` +
+          `${T.av(c)}<b style="color:${T.TY[c.t]}">${esc(c.n)}</b>` +
+          `<small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
+          `<small>❤️ ${hp} base · Evo ${rec.evo}/20 · ${rec.wins} vitória(s)</small>` +
+          `<small>${(c.sks || []).length} habilidades</small>` +
+          `<span class="chip">${on ? 'Selecionado' : 'Escolher'}</span></div>`;
+      }).join('') + `</div><p class="hint">No modo Batalha de Chefe o chefe usa força total. Na Aventura, no estágio 10, ele vem mais fraco e acompanhado.</p></div>`;
   }
 
   function renderAdventure() {
     const owned = ownedChampions();
-    const mode = T.hist.mode || 'aventura';
-    const info = modeInfo(mode);
-    const chips = HIST_MODES.map(m =>
-      `<button class="sm ${m.id === mode ? 'on-b' : ''}" data-histmode="${m.id}" ` +
-      `aria-pressed="${m.id === mode ? 'true' : 'false'}" title="${esc(m.desc)}">${m.icon} ${m.label}</button>`
-    ).join('');
+    const info = modeInfo('aventura');
     return `<div class="setup">` +
       `<div class="setup-box">` +
-      `<div class="setup-h">Modo da história</div>` +
-      `<div class="row tight hmodes">${chips}</div>` +
+      `<div class="setup-h">Aventura</div>` +
       `<h2>${info.title}</h2>` +
       `<p class="hint">${esc(info.desc)}</p>` +
       `<p class="hint mut">${esc(info.record)}</p>` +
@@ -245,24 +308,100 @@
       (owned.length ? owned.map(c => teamCard(c, T.histRec(c.n))).join('') : '<div class="note warn">Você ainda não tem campeões. Escolha seu primeiro campeão comum.</div>') +
       `</div>` +
       `<p class="hint">${T.pickNames.filter(n => T.hist.owned[n]).length}/3 escolhidos. Toque para escolher. O nível aqui é fixo: só muda com XP suficiente.</p>` +
+      `</div>` +
+      renderBossSelect(!!info.bossStage) +
+      `</div>`;
+  }
+
+  function renderBossPage() {
+    const owned = ownedChampions();
+    const info = modeInfo('chefe');
+    return `<div class="setup">` +
+      `<div class="setup-box">` +
+      `<div class="setup-h">Modo dedicado</div>` +
+      `<h2>${info.title}</h2>` +
+      `<p class="hint">${esc(info.desc)}</p>` +
+      `<p class="hint mut">${esc(info.record)}</p>` +
+      `<button class="go" id="hcbfight" ${owned.length ? '' : 'disabled'}>${owned.length ? info.button : 'Escolha um campeão'}</button>` +
+      `</div>` +
+      `<div class="setup-box wide">` +
+      `<div class="setup-h">Seu time (até 3)</div>` +
+      `<div class="grid" id="hcbteam">` +
+      (owned.length ? owned.map(c => teamCard(c, T.histRec(c.n))).join('') : '<div class="note warn">Você ainda não tem campeões. Escolha seu primeiro campeão comum.</div>') +
+      `</div>` +
+      `<p class="hint">${T.pickNames.filter(n => T.hist.owned[n]).length}/3 escolhidos. Toque para escolher.</p>` +
+      `</div>` +
+      renderBossSelect(true) +
+      `</div>`;
+  }
+
+  function renderRoguelike() {
+    const owned = ownedChampions();
+    const info = modeInfo('infinito');
+    return `<div class="setup">` +
+      `<div class="setup-box">` +
+      `<div class="setup-h">Roguelike</div>` +
+      `<h2>${info.title}</h2>` +
+      `<p class="hint">${esc(info.desc)}</p>` +
+      `<p class="hint mut">${esc(info.record)}</p>` +
+      `<button class="go" id="hrfight" ${owned.length ? '' : 'disabled'}>${owned.length ? info.button : 'Escolha um campeão'}</button>` +
+      `</div>` +
+      `<div class="setup-box wide">` +
+      `<div class="setup-h">Seu time (até 3)</div>` +
+      `<div class="grid" id="hrteam">` +
+      (owned.length ? owned.map(c => teamCard(c, T.histRec(c.n))).join('') : '<div class="note warn">Você ainda não tem campeões. Escolha seu primeiro campeão comum.</div>') +
+      `</div>` +
+      `<p class="hint">${T.pickNames.filter(n => T.hist.owned[n]).length}/3 escolhidos. Toque para escolher.</p>` +
+      `</div></div>`;
+  }
+
+  function renderSurvivalPage() {
+    const owned = ownedChampions();
+    const info = modeInfo('sobrevivencia');
+    return `<div class="setup">` +
+      `<div class="setup-box">` +
+      `<div class="setup-h">Sobrevivência</div>` +
+      `<h2>${info.title}</h2>` +
+      `<p class="hint">${esc(info.desc)}</p>` +
+      `<p class="hint mut">${esc(info.record)}</p>` +
+      `<button class="go" id="hsfight" ${owned.length ? '' : 'disabled'}>${owned.length ? info.button : 'Escolha um campeão'}</button>` +
+      `</div>` +
+      `<div class="setup-box wide">` +
+      `<div class="setup-h">Seu time (até 3)</div>` +
+      `<div class="grid" id="hsteam">` +
+      (owned.length ? owned.map(c => teamCard(c, T.histRec(c.n))).join('') : '<div class="note warn">Você ainda não tem campeões. Escolha seu primeiro campeão comum.</div>') +
+      `</div>` +
+      `<p class="hint">${T.pickNames.filter(n => T.hist.owned[n]).length}/3 escolhidos. Toque para escolher.</p>` +
       `</div></div>`;
   }
 
   function renderShop() {
-    const bank = T.RO.filter(c => !T.isCreature(c) && !T.hist.owned[c.n]);
+    const bank = T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && !T.hist.owned[c.n] && T.canUseChamp(c));
     const boxes = Object.keys(T.HIST_SHOP).map(k => chestCard(k, T.HIST_SHOP[k])).join('');
     const owned = ownedChampions();
     if (!owned.some(c => c.n === skinChamp)) skinChamp = owned.length ? owned[0].n : null;
+    const rec = skinChamp ? (T.histRec(skinChamp) || {}) : null;
     const champs = owned.length
       ? owned.map(c => `<button class="${c.n === skinChamp ? 'on-b' : ''}" data-histskin-champ="${esc(c.n)}">${esc(c.n)}</button>`).join('')
-      : '<span class="note">Sem campeões para pintar.</span>';
-    const skins = skinChamp
-      ? Object.keys(T.HIST_SKINS).map(k => {
-          const item = T.HIST_SKINS[k];
-          const cur = (T.histRec(skinChamp) || {}).shiny === k;
-          return `<button class="${cur ? 'on-b' : ''}" data-histskin="${esc(k)}" data-k="${esc(k)}" data-champ="${esc(skinChamp)}" aria-pressed="${cur}">${item.n} · 🪙 ${item.price}</button>`;
-        }).join('')
-      : '<span class="note">Compre um campeão para escolher a cor.</span>';
+      : '<span class="note">Sem campeões para personalizar.</span>';
+    const skinKeys = Object.keys(T.HIST_SKINS).filter(k => (T.HIST_SKINS[k].type || 'skin') === 'skin');
+    const colorKeys = Object.keys(T.HIST_SKINS).filter(k => T.HIST_SKINS[k].type === 'cor');
+    const renderOpt = k => {
+      const item = T.HIST_SKINS[k];
+      const cur = rec && (rec.shiny || '') === k;
+      return `<button class="${cur ? 'on-b' : ''}" data-histskin="${esc(k)}" data-champ="${esc(skinChamp || '')}" aria-pressed="${cur}">${item.n} · 🪙 ${item.price}</button>`;
+    };
+    const skins = skinChamp ? skinKeys.map(renderOpt).join('') : '<span class="note">Compre um campeão para escolher a skin.</span>';
+    const colors = skinChamp ? colorKeys.map(renderOpt).join('') : '<span class="note">Compre um campeão para escolher a cor.</span>';
+    const hue = rec && rec.hue != null ? rec.hue : 0;
+    const huePicker = skinChamp && rec && rec.shiny === 'cor'
+      ? `<div class="row tight" style="margin-top:8px;align-items:center;gap:8px;">
+          <label style="display:flex;align-items:center;gap:8px;">🎨 Matiz da cor fixa
+            <input type="range" min="0" max="360" value="${hue}" id="hshue" data-huechamp="${esc(skinChamp)}" style="width:180px;">
+          </label>
+          <span class="chip" id="hshuev" style="min-width:56px;text-align:center;">${hue}°</span>
+        </div>`
+      : '';
     return `<div class="setup">` +
       `<div class="setup-box"><div class="setup-h">Baús (conteúdo aleatório)</div>` +
       `<div class="grid hchests">${boxes}</div>` +
@@ -272,16 +411,22 @@
       `<div class="grid" id="hbuy">` +
       (bank.length ? bank.map(shopCard).join('') : '<div class="note">Você já tem todos os campeões disponíveis na coleção.</div>') +
       `</div></div>` +
-      `<div class="setup-box wide"><div class="setup-h">Cores · 🪙 ${coins()}</div>` +
-      `<p class="hint">Escolha um campeão e compre a cor. Ela fica travada para sempre; na Coleção você só a vê.</p>` +
+      `<div class="setup-box wide"><div class="setup-h">Skins · 🪙 ${coins()}</div>` +
+      `<p class="hint">Escolha um campeão e compre uma skin. A skin fica salva na coleção do campeão.</p>` +
       `<div class="row tight hfilters" id="hskinchamps">${champs}</div>` +
       `<div class="row tight hfilters" id="hskins">${skins}</div>` +
+      `</div>` +
+      `<div class="setup-box wide"><div class="setup-h">Cores · 🪙 ${coins()}</div>` +
+      `<p class="hint">Cor fixa: você escolhe o matiz. Aleatória: cor diferente a cada partida, mais barata. RGB: muda de cor durante a partida.</p>` +
+      `<div class="row tight hfilters" id="hskinchamps2">${champs}</div>` +
+      `<div class="row tight hfilters" id="hcolors">${colors}</div>` +
+      huePicker +
       `</div></div>`;
   }
 
   function renderCollection() {
     const owned = ownedChampions();
-    return `<p class="hint">Suba o nível ganhando XP na aventura e distribua os pontos aqui. A cor comprada na Loja fica travada: nunca mais muda.</p>` +
+    return `<p class="hint">Suba o nível ganhando XP na aventura e distribua os pontos aqui. Skins e cores são compradas na Loja; a cor fixa pode ter o matiz ajustado lá.</p>` +
       `<div class="grid hgrid">` +
       (owned.length ? owned.map(collectionCard).join('') : '<div class="note warn">Escolha seu primeiro campeão comum para começar a coleção.</div>') +
       `</div>`;
@@ -295,7 +440,7 @@
     if (!T.RO.length && T.loadCloud) {
       Promise.resolve(T.loadCloud()).then(() => {
         if (pageOfScreen(T.screen)) T.renderHistory();
-      }).catch(() => { /* silencioso */ });
+      }).catch(err => { console.error('refreshWhenCloudArrives falhou', err); });
     }
   };
 
@@ -318,24 +463,36 @@
     if (shop) shop.innerHTML = starting ? locked : renderShop();
     const collection = $('#hcpainel');
     if (collection) collection.innerHTML = starting ? locked : renderCollection();
+    const rogue = $('#hrpanel');
+    if (rogue) rogue.innerHTML = starting ? locked : renderRoguelike();
+    const bossPage = $('#hcbpanel');
+    if (bossPage) bossPage.innerHTML = starting ? locked : renderBossPage();
+    const survPage = $('#hspanel');
+    if (survPage) survPage.innerHTML = starting ? locked : renderSurvivalPage();
   };
 
   T.openHistory = () => {
-    if (T.G && T.backToMenu) T.backToMenu();
-    T.setMode('historia');
-    // Sempre abre na Aventura: Loja/Coleção são páginas separadas acessíveis pelos botões.
-    const page = 'aventura';
-    T.hist.tab = page;
-    T.saveHist();
-    histScroll[page] = 0;
-    go(page);
-    refreshWhenCloudArrives();
+    try {
+      if (T.G && T.backToMenu) T.backToMenu();
+      if (T.setMode) T.setMode('historia');
+      // Sempre abre na Aventura: Loja/Coleção são páginas separadas acessíveis pelos botões.
+      const page = 'aventura';
+      T.hist.tab = page;
+      T.saveHist();
+      histScroll[page] = 0;
+      go(page);
+      refreshWhenCloudArrives();
+    } catch (err) {
+      console.error('openHistory falhou', err);
+      if (T.toast) T.toast('Não foi possível abrir a História: ' + (err && err.message || err), 'warn', 4500);
+    }
   };
 
   function addChampion(c) {
     if (!c) return false;
     const clean = T.san(T.norm(T.clone(c)));
     if (!clean || T.hist.owned[clean.n]) return false;
+    if (!T.canUseChamp(clean)) return false;
     if (!T.RO.some(x => x.n === clean.n)) {
       T.RO.push(clean);
       T.saveRoster();
@@ -377,6 +534,10 @@
   function buyChampion(name, free) {
     const c = T.RO.find(x => x.n === name);
     if (!c) return;
+    if (!T.canUseChamp(c)) {
+      T.toast('Este campeão está indisponível.', 'warn');
+      return;
+    }
     const price = histPrice(c);
     if (!free && coins() < price) {
       T.toast('Moedas insuficientes.', 'warn');
@@ -429,7 +590,7 @@
   }
 
   function rollChampion() {
-    const pool = T.RO.filter(c => !T.isCreature(c) && !T.hist.owned[c.n]);
+    const pool = T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && !T.hist.owned[c.n] && T.canUseChamp(c));
     if (!pool.length) return null;
     const weights = { comum: 5, raro: 3, epico: 2, lendario: 1 };
     const total = pool.reduce((s, c) => s + (weights[c.r] || 1), 0);
@@ -491,6 +652,8 @@
 
   function selectPick(name) {
     if (!T.hist.owned[name]) return;
+    const c = T.byName(name);
+    if (c && !T.canUseChamp(c)) return;
     T.addPick(name);
     T.renderHistory();
   }
@@ -503,22 +666,35 @@
       T.openHistory();
       return;
     }
-    const valid = T.pickNames.filter(n => T.hist.owned[n]);
+    const valid = T.pickNames.filter(n => T.hist.owned[n] && T.canUseChamp(T.byName(n)));
     if (!valid.length) {
       T.pickNames = owned.slice(0, 3).map(c => c.n);
       T.savePick();
+    } else if (valid.length !== T.pickNames.length) {
+      T.pickNames = valid.slice(0, 3);
+      T.savePick();
     }
-    const histMode = T.hist.mode || 'aventura';
+    const histMode = opts.histMode || T.hist.mode || 'aventura';
+    const br = bossRoster();
+    if ((histMode === 'chefe' || opts.bossFight) && !br.length) {
+      T.toast('Crie uma ficha de chefe no editor antes de lutar.', 'warn');
+      return;
+    }
+    if (br.length && (!T.hist.bossSel || !br.some(c => c.n === T.hist.bossSel))) T.hist.bossSel = br[0].n;
     T.setMode('historia');
-    // `opts.round`/`opts.run` já vêm prontos quando a chamada é do botão
-    // "Próxima rodada" do infinito; aqui só garantimos a identidade da história.
     opts.history = true;
     opts.histMode = histMode;
     if (histMode === 'aventura') opts.stage = T.hist.stage;
+    if (histMode === 'chefe' || opts.bossFight) {
+      opts.bossFight = true;
+      opts.bossName = opts.bossName || T.hist.bossSel || (br[0] && br[0].n) || '';
+    } else if (histMode === 'aventura' && bossCycle(T.hist.stage) === 10) {
+      opts.bossName = opts.bossName || T.hist.bossSel || (br[0] && br[0].n) || '';
+    }
     T.startBattle(opts);
   };
 
-  ['#hpanel', '#hlpanel', '#hcpainel'].forEach(sel => {
+  ['#hpanel', '#hlpanel', '#hrpanel', '#hcbpanel', '#hspanel', '#hcpainel'].forEach(sel => {
     const panel = $(sel);
     if (!panel) return;
     panel.addEventListener('click', e => {
@@ -526,6 +702,8 @@
       if (starterBtn) { chooseStarter(starterBtn.dataset.histstarter); return; }
       const modeBtn = e.target.closest('[data-histmode]');
       if (modeBtn) { T.histSetMode(modeBtn.dataset.histmode); return; }
+      const bossBtn = e.target.closest('[data-bossselect]');
+      if (bossBtn) { T.hist.bossSel = bossBtn.dataset.bossselect; T.saveHist(); T.renderHistory(); return; }
       const pickBtn = e.target.closest('[data-histpick]');
       if (pickBtn) { selectPick(pickBtn.dataset.histpick); return; }
       const buyBtn = e.target.closest('[data-histbuy]');
@@ -538,11 +716,25 @@
       if (skinPick) { skinChamp = skinPick.dataset.histskinChamp; T.renderHistory(); return; }
       const skinBtn = e.target.closest('[data-histskin]');
       if (skinBtn) { buySkin(skinBtn.dataset.champ || skinChamp, skinBtn.dataset.histskin); return; }
-      if (e.target.closest('#hfight')) T.histStartBattle();
+      if (e.target.closest('#hfight')) T.histStartBattle({ histMode: 'aventura' });
+      if (e.target.closest('#hcbfight')) T.histStartBattle({ histMode: 'chefe', bossFight: true });
+      if (e.target.closest('#hrfight')) { T.hist.mode = 'infinito'; T.saveHist(); T.histStartBattle({ histMode: 'infinito' }); }
+      if (e.target.closest('#hsfight')) { T.hist.mode = 'sobrevivencia'; T.saveHist(); T.histStartBattle({ histMode: 'sobrevivencia' }); }
+    });
+    panel.addEventListener('input', e => {
+      if (e.target && e.target.id === 'hshue') {
+        const name = e.target.dataset.huechamp;
+        const rec = T.histRec(name);
+        if (!rec || rec.shiny !== 'cor') return;
+        rec.hue = Math.max(0, Math.min(360, Math.floor(+e.target.value || 0)));
+        const v = document.getElementById('hshuev');
+        if (v) v.textContent = rec.hue + '°';
+        T.saveHist();
+      }
     });
     panel.addEventListener('keydown', e => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      const el = e.target.closest('[data-histstarter], [data-histmode], [data-histpick], [data-histbuy], [data-histchest], [data-histskin-champ], [data-histskin]');
+      const el = e.target.closest('[data-histstarter], [data-histmode], [data-bossselect], [data-histpick], [data-histbuy], [data-histchest], [data-histskin-champ], [data-histskin]');
       if (!el) return;
       e.preventDefault();
       el.click();
@@ -561,7 +753,7 @@
   const backHome = $('#x2h');
   if (backHome) backHome.addEventListener('click', () => T.goHome());
 
-  ['#hlback', '#hcvback'].forEach(sel => {
+  ['#hlback', '#hrback', '#hcbback', '#hsback', '#hcvback', '#hcback'].forEach(sel => {
     const btn = $(sel);
     if (btn) btn.addEventListener('click', () => T.histBack());
   });

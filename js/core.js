@@ -36,10 +36,24 @@
   };
 
   // Armazenamento tolerante a modo privado / cota cheia.
+  // Escopo por usuário: evita que dados locais vazem entre contas no mesmo navegador.
+  T.storeScope = () => (T.user && T.user.uid) ? 'u_' + T.user.uid : 'g';
   T.store = {
+    _k(key) {
+      return T.storeScope() + '__' + key;
+    },
     get(key, fallback) {
       try {
-        const raw = localStorage.getItem(key);
+        const k = this._k(key);
+        let raw = localStorage.getItem(k);
+        // Migra chave legada sem escopo apenas para o escopo guest.
+        if (raw == null && T.storeScope() === 'g') {
+          const legacy = localStorage.getItem(key);
+          if (legacy != null) {
+            try { localStorage.setItem(k, legacy); localStorage.removeItem(key); } catch (e) { /* ignore */ }
+            raw = legacy;
+          }
+        }
         return raw == null ? fallback : JSON.parse(raw);
       } catch (e) {
         return fallback;
@@ -47,14 +61,14 @@
     },
     set(key, value) {
       try {
-        localStorage.setItem(key, JSON.stringify(value));
+        localStorage.setItem(this._k(key), JSON.stringify(value));
         return true;
       } catch (e) {
         return false;
       }
     },
     remove(key) {
-      try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem(this._k(key)); } catch (e) { /* ignore */ }
     }
   };
 

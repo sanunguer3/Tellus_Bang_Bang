@@ -101,10 +101,11 @@
     if (!host || !T.editor.champ) return;
     const q = T.editor.query.trim().toLowerCase();
     const kf = T.editor.kindFilter;
+    const kindOf = c => T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao';
     const items = T.RO.map((c, i) => ({ c, i })).filter(({ c }) =>
       (!q || c.n.toLowerCase().includes(q)) &&
-      (kf === 'all' || (kf === 'criatura') === T.isCreature(c)));
-    const filters = [['all', 'Todos'], ['campeao', '🏆 Campeões'], ['criatura', '👾 Criaturas']]
+      (kf === 'all' || kindOf(c) === kf));
+    const filters = [['all', 'Todos'], ['campeao', '🏆 Campeões'], ['criatura', '👾 Criaturas'], ['chefe', '👑 Chefes']]
       .map(([k, label]) =>
         `<button class="sm${kf === k ? ' go' : ''}" data-kindfilter="${k}" aria-pressed="${kf === k}">${label}</button>`
       ).join('');
@@ -113,7 +114,7 @@
       `<div class="card${i === T.editor.idx ? ' on' : ''}" tabindex="0" role="button" data-e="${i}" aria-pressed="${i === T.editor.idx}">` +
       `${T.av(c)}<b style="color:${T.TY[c.t]}">${T.esc(c.n)}</b>` +
       `<small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
-      `<small>${T.KINDS[T.isCreature(c) ? 'criatura' : 'campeao']}</small>` +
+      `<small>${T.KINDS[T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao']}</small>` +
       `${c.id ? '<span class="chip cloud" title="Na nuvem">☁️</span>' : ''}` +
       `</div>`
     ).join('') +
@@ -245,20 +246,25 @@
         `</div>`;
     };
 
+    const isBossChamp = T.isBoss(c);
     const skills = c.sks.map((s, i) => {
-      const tier = T.TIERS[i];
-      const ti = T.TIER[tier];
+      const tier = T.TIERS[i] || 'ultimate';
+      const ti = T.TIER[tier] || T.TIER.ultimate;
       const direct = s.cat === 'buff' || s.cat === 'debuff';
       const attack = s.cat === 'dano';
       const hits = attack ? Math.max(1, Math.round(s.hits || 1)) : 1;
       const showMode = !direct;
+      const tierLabel = isBossChamp ? `Habilidade ${i + 1}${i < 2 ? ' (inicial)' : ''}` : ti.n;
+      const tierIcon = isBossChamp ? (i < 2 ? '👑' : '✨') : ti.icon;
       return `<div class="card skill tier-${tier}" data-sk="${i}">` +
-        `<div class="sk-head"><span class="tier" style="--tc:${ti.color}">${ti.icon} ${ti.n}</span>` +
+        `<div class="sk-head"><span class="tier" style="--tc:${ti.color}">${tierIcon} ${tierLabel}</span>` +
         `<span class="chip">${T.SCAT[s.cat]}</span>` +
         (attack
           ? `<span class="chip" data-hit="${i}">~${Math.round(calc.atk * T.num(s.mult, 0) * hits)} dano${hits > 1 ? ' ×' + hits : ''}</span>`
           : `<span class="chip">sem dano</span>`) +
-        `<button data-sr="${i}" class="sm" title="Voltar esta habilidade ao padrão">↺ Padrão</button></div>` +
+        `<button data-sr="${i}" class="sm" title="Voltar esta habilidade ao padrão">↺ Padrão</button>` +
+        (isBossChamp && c.sks.length > 2 ? `<button data-sdel="${i}" class="sm danger" title="Remover habilidade">Remover</button>` : '') +
+        `</div>` +
         `<div class="fm sk-fields">` +
         `<label>Nome<input data-s="${i}" data-f="n" value="${T.esc(s.n)}" maxlength="12"></label>` +
         `<label>Tipo<select data-s="${i}" data-f="cat">${opts(T.SCAT, s.cat)}</select></label>` +
@@ -298,7 +304,7 @@
               `<b id="pvname" style="color:${T.TY[c.t]}">${T.esc(c.n) || 'Sem nome'}</b>` +
               `<small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
               `<small id="pvlv">${T.RN[c.r]} · nível ${T.lvlOf(c)}/${T.LVLMAX} · ${T.pointsFor(c)} pts</small>` +
-              `<div class="row tight"><span class="chip">${T.KINDS[T.isCreature(c) ? 'criatura' : 'campeao']}</span>` +
+              `<div class="row tight"><span class="chip">${T.KINDS[T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao']}</span>` +
               `<span class="chip">${T.TE[tag]} ${T.TAGN[tag] || tag}</span>` +
               `<span class="chip">${T.PN[c.p] || T.esc(c.p)}</span></div>` +
             `</div>` +
@@ -319,17 +325,21 @@
             `<label>Tipo<select id="ft">${opts(T.TN, c.t)}</select></label>` +
             `<label>Função<select id="ff">${opts(T.FN, c.f)}</select></label>` +
             `<label>Raridade<select id="fr">${opts(T.RN, c.r)}</select></label>` +
-            `<label title="Criaturas não entram no elenco jogável e não sofrem nerf por pontos.">Classe<select id="fcl">${opts(T.KINDS, T.isCreature(c) ? 'criatura' : 'campeao')}</select></label>` +
+            `<label title="Chefes são fichas de boss; criaturas são monstros; campeões são jogáveis.">Classe<select id="fcl">${opts(T.KINDS, T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao')}</select></label>` +
             `<label>Etiqueta<select id="fg">${opts(tagOpts, c.tag)}</select></label>` +
             `<label>Personalidade<select id="fp">${opts(T.PN, c.p)}</select></label>` +
             `<label class="wide modo-livre" title="Ignora o orçamento de pontos e permite atributos acima de 76%.">` +
             `<input type="checkbox" id="flivre"${c.livre ? ' checked' : ''}> 🔓 Modo livre (sem limite de pontos)` +
             `</label>` +
+            (isBossChamp ? `<label title="Vida base do chefe no modo Batalha de Chefe. Evolução aumenta além disso.">❤️ Vida base do chefe<input type="number" id="fbh" min="100" max="99999" step="10" value="${Math.max(100, Math.round(T.num(c.bossHp, 1000)))}"></label>` : '') +
             `<label title="Imagem normal do campeão na arena.">Sprite do boneco (opcional)<input type="file" id="fs" accept="image/*"></label>` +
           `</div>` +
           `<div class="note">${T.PD[c.p]}</div>` +
           (T.isCreature(c)
             ? `<div class="note warn">👾 Criatura: não entra no elenco jogável, não recebe nerf por pontos e tem no máximo ${Math.round(T.BAL.creaturePower * 100)}% da força de um campeão comum. Só criaturas podem ser geradas por habilidades.</div>`
+            : '') +
+          (T.isBoss(c)
+            ? `<div class="note warn">👑 Chefe: ficha de boss para Batalha de Chefe. Começa com 2 habilidades ativas em batalha e desbloqueia as demais conforme perde vida (até 8). Pode ter habilidades variáveis (mín. 2, máx. 8). Não entra no elenco jogável normal.</div>`
             : '') +
           (owner ? '' : `<div class="note warn">Somente o criador pode editar ou excluir este campeão. Você pode duplicá-lo.</div>`) +
         `</section>` +
@@ -349,8 +359,13 @@
       `</section>` +
 
       `<section class="ed-sec" aria-labelledby="ed-sk-h">` +
-        `<div class="sec-h"><h2 id="ed-sk-h">3 · Habilidades</h2><span class="hint">3 níveis fixos</span></div>` +
-        `<p class="hint">Todo campeão tem exatamente três habilidades: <b>Normal</b>, <b>Média</b> e <b>Ultimate</b>. ` +
+        `<div class="sec-h"><h2 id="ed-sk-h">3 · Habilidades</h2>` +
+        `<span class="hint">${isBossChamp ? 'variáveis (mín. 2)' : '3 níveis fixos'}</span>` +
+        (isBossChamp && c.sks.length < ((T.BOSS && T.BOSS.maxSkills) || 8) ? `<button type="button" class="sm" id="sadd">+ Adicionar habilidade</button>` : '') +
+        `</div>` +
+        `<p class="hint">${isBossChamp
+          ? `Chefes têm habilidades variáveis (mínimo 2). Em batalha, começam usando as 2 primeiras e desbloqueiam +1 a cada 20% de vida perdida. Use <b>+ Adicionar efeito</b> para montar cada habilidade.`
+          : `Todo campeão tem exatamente três habilidades: <b>Normal</b>, <b>Média</b> e <b>Ultimate</b>. `} ` +
         `Escolha o <b>Alvo</b> (você, aliados ou inimigo atual) e use <b>+ Adicionar efeito</b> para montar cada habilidade. ` +
         `Buffs, debuffs e cura não usam multiplicador da habilidade: a força é configurada em cada efeito. ` +
         `Em ataques, <b>Hits</b> não tem máximo e <b>Intervalo</b> faz o golpe se repetir; a recarga só começa depois do último. ` +
@@ -460,6 +475,10 @@
   };
 
   T.openEditor = idx => {
+    if (!T.user || !T.user.admin) {
+      T.toast('Apenas o dono pode usar o criador de fichas.', 'warn');
+      return;
+    }
     const ed = T.editor;
     if (ed.dirty && !confirm('Descartar as alterações não salvas?')) return;
     ed.idx = idx;
@@ -664,9 +683,34 @@
       }
       if (btn.dataset.sr !== undefined) {
         const i = +btn.dataset.sr;
-        const tier = T.TIERS[i];
-        if (tier) {
-          T.editor.champ.sks[i] = T.mkSkill(tier, T.editor.champ);
+        const c = T.editor.champ;
+        const tier = T.TIERS[i] || (c.sks[i] && c.sks[i].tier) || 'ultimate';
+        c.sks[i] = T.clampSkill(T.mkSkill(tier, c));
+        c.sks[i].tier = tier;
+        markDirty();
+        renderForm();
+        return;
+      }
+      if (btn.dataset.sdel !== undefined) {
+        const i = +btn.dataset.sdel;
+        const c = T.editor.champ;
+        if (c && T.isBoss(c) && c.sks.length > 2) {
+          c.sks.splice(i, 1);
+          if (T.editor.pick === i) T.editor.pick = null;
+          else if (T.editor.pick > i) T.editor.pick--;
+          markDirty();
+          renderForm();
+        }
+        return;
+      }
+      if (btn.id === 'sadd') {
+        const c = T.editor.champ;
+        const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
+        if (c && T.isBoss(c) && c.sks.length < maxSk) {
+          const sk = T.clampSkill(T.mkSkill('ultimate', c));
+          sk.tier = 'ultimate';
+          sk.n = sk.n || ('Golpe ' + (c.sks.length + 1));
+          c.sks.push(sk);
           markDirty();
           renderForm();
         }
@@ -817,7 +861,7 @@
           s[f] = T.clamp(t.value, +t.min, max);
         } else s[f] = t.value;
         if (f === 'cat' && s.cat === 'buff') addEffect(s, 'power');
-        s.tier = T.TIERS[i];
+        s.tier = T.TIERS[i] || s.tier || 'ultimate';
         T.clampSkill(s);
         if (['mult', 'hits', 'gap', 'rng', 'pspd', 'rad', 'cd'].includes(f)) t.value = s[f];
         markDirty();
@@ -838,10 +882,24 @@
         return;
       }
       if (t.id === 'fcl') {
-        c.kind = t.value === 'criatura' ? 'criatura' : 'campeao';
+        c.kind = t.value === 'chefe' ? 'chefe' : t.value === 'criatura' ? 'criatura' : 'campeao';
         delete c.tipo;
+        if (c.kind === 'chefe') {
+          c.sks = Array.isArray(c.sks) && c.sks.length ? c.sks.slice() : [];
+          if (c.sks.length < 2) c.sks = [T.mkSkill('normal', c), T.mkSkill('media', c)];
+          c.bossHp = Math.max(100, Math.round(T.num(c.bossHp, 1000)));
+        } else {
+          c.sks = T.TIERS.map((tier, i) => T.clampSkill(T.normSkill(c.sks && c.sks[i] ? c.sks[i] : T.mkSkill(tier, c)) || T.mkSkill(tier, c)));
+        }
+        T.norm(c);
         markDirty();
         renderForm();
+        return;
+      }
+      if (t.id === 'fbh') {
+        c.bossHp = Math.max(100, Math.round(T.num(t.value, 1000)));
+        t.value = c.bossHp;
+        markDirty();
         return;
       }
       if (t.id === 'fr') {

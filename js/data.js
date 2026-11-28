@@ -372,8 +372,9 @@
   T.isFreeBuild = c => !!(c && c.livre);
   // Campeões e criaturas convivem no elenco, mas só criaturas podem ser geradas
   // por habilidades. A classe viaja junto com a ficha salva.
-  T.KINDS = { campeao: '🏆 Campeão', criatura: '👾 Criatura' };
+  T.KINDS = { campeao: '🏆 Campeão', criatura: '👾 Criatura', chefe: '👑 Chefe' };
   T.isCreature = c => !!(c && (c.kind === 'criatura' || c.tipo === 'criatura'));
+  T.isBoss = c => !!(c && c.kind === 'chefe');
   T.statCap = c => (T.isFreeBuild(c) ? 95 : 76);
   T.SL = {
     hp: '❤️ Vida', atk: '⚔️ Ataque', spd: '👟 Velocidade',
@@ -496,8 +497,10 @@
     dotTick: 0.5,       // intervalo entre pulos de dano contínuo
     shrinkStart: 20,    // segundos até a arena começar a fechar
     shrinkRate: 3.0,    // unidades por segundo
+    reopenDelay: 10,    // segundos fechada antes de reabrir
+    reopenRate: 1.8,    // unidades por segundo ao reabrir
     minRadius: 101,     // raio mínimo (75 × 1.35, acompanha a arena maior)
-    collapseDps: 10,    // dano por segundo no colapso
+    collapseDps: 10,    // dano por segundo na parede/colapso (base; aumenta a cada ciclo)
     arenaBase: 210,     // raio com poucos campeões
     arenaPer: 18,       // raio adicional por campeão
     arenaMax: 380,      // raio máximo (antes do multiplicador de cenário)
@@ -539,15 +542,70 @@
     champChanceMax: 0.30 // chance extra por spawn no fim da curva
   };
 
+  // Roguelike do Infinito: inimigos fracos no começo, escalam devagar, deixam
+  // energia que vira XP da run. A cada nível, o jogador escolhe uma melhoria.
+  T.INFINITE = {
+    spawnStart: 3.2,
+    spawnMin: 0.75,
+    spawnRamp: 150,
+    jitter: 0.3,
+    maxFoes: 16,
+    baseHp: 0.28,
+    baseAtk: 0.28,
+    scalePerMin: 0.03,
+    scaleMax: 2.0,
+    eliteEvery: 28,
+    bossEvery: 75,
+    bossHp: 2.2,
+    bossAtk: 1.25,
+    energyMin: 8,
+    energyMax: 14,
+    bossEnergy: 90,
+    xpBase: 45,
+    xpGrowth: 28
+  };
+
+  T.INFINITE_UPGRADES = [
+    { id: 'atk', icon: '⚔️', n: 'Lâmina Afiada', desc: '+6% dano de ataque.', max: 5, apply: m => { m.atk += 0.06; } },
+    { id: 'hp', icon: '❤️', n: 'Coração de Aço', desc: '+8% vida máxima e cura 8%.', max: 5, apply: m => { m.hp += 0.08; m.healPct += 0.08; } },
+    { id: 'spd', icon: '💨', n: 'Passos Leves', desc: '+5% velocidade de movimento.', max: 4, apply: m => { m.spd += 0.05; } },
+    { id: 'crit', icon: '💥', n: 'Olho Crítico', desc: '+3% chance de crítico.', max: 4, apply: m => { m.crit += 3; } },
+    { id: 'dod', icon: '🌀', n: 'Reflexos', desc: '+3% esquiva.', max: 4, apply: m => { m.dod += 3; } },
+    { id: 'cdr', icon: '⏱️', n: 'Recarga Rápida', desc: '-4% recarga das habilidades.', max: 4, apply: m => { m.cdr += 0.04; } },
+    { id: 'vamp', icon: '🩸', n: 'Vampirismo', desc: '+2% roubo de vida.', max: 4, apply: m => { m.vamp += 0.02; } },
+    { id: 'shield', icon: '🛡️', n: 'Escudo de Batalha', desc: 'Ganha 10 de escudo ao derrotar inimigo.', max: 3, apply: m => { m.shieldKill += 10; } },
+    { id: 'energy', icon: '✨', n: 'Coletor de Energia', desc: '+10% energia ganha.', max: 4, apply: m => { m.energy += 0.10; } },
+    { id: 'regen', icon: '🌿', n: 'Regeneração', desc: 'Recupera 0,5% da vida máxima a cada 3s.', max: 3, apply: m => { m.regen += 0.005; } },
+    { id: 'area', icon: '💣', n: 'Impacto Amplo', desc: '+8% área/alcance das habilidades.', max: 3, apply: m => { m.area += 0.08; } },
+    { id: 'thorns', icon: '🌵', n: 'Espinhos', desc: 'Reflete 5% do dano recebido.', max: 3, apply: m => { m.thorns += 0.05; } }
+  ];
+
+  // Batalha de chefe: chefe grande no centro, evolui a cada vitória do jogador.
+  T.BOSS = {
+    baseHp: 1000,
+    hpPerEvo: 120,
+    atkPerEvo: 0.03,
+    spdPerEvo: 0.01,
+    moveDelay: 20,
+    moveHpPct: 0.20,
+    powerStepPct: 0.20,
+    powerAtk: 0.06,
+    powerSpd: 0.04,
+    maxEvo: 20,
+    startSkills: 2,
+    maxSkills: 8
+  };
+
   // Recompensas dos modos dentro da história. Sobrevivência dá pouco e sempre;
-  // infinito dá mais por rodada e escala mais depressa (a dificuldade é maior).
+  // infinito é roguelike: recompensa por tempo, abates, nível e chefes.
   T.HIST_REWARD = {
     sobrevivencia: { coinSec: 8, xpSec: 10, coinKill: 1, xpKill: 1 },
     infinito: {
       coinBase: 18, coinRound: 10, coinWin: 2,
       xpBase: 10, xpRound: 5,
       lossCoinRound: 6, lossXpRound: 3,
-      scaleBase: 0.10, scaleMax: 3.0
+      scaleBase: 0.10, scaleMax: 3.0,
+      coinSec: 10, xpSec: 12, coinKill: 1, xpKill: 1, coinLevel: 6, xpLevel: 4, coinBoss: 30, xpBoss: 20
     }
   };
 
@@ -577,7 +635,8 @@
     dourado: { p: 0.01,  n: 'Dourado',  icon: '🥇', col: '#fbbf24',
                filter: 'sepia(1) saturate(3) hue-rotate(-12deg) brightness(1.07)' },
     rgb:     { p: 0.001, n: 'Colorido', icon: '🌈', col: '#f472b6', dynamic: true },
-    cor:     { p: 0.05,  n: 'Aleatório', icon: '🎨', col: '#c084fc', dynamic: true }
+    cor:     { p: 0.05,  n: 'Aleatório', icon: '🎨', col: '#c084fc', dynamic: true },
+    aleatoria: { p: 0,   n: 'Aleatória', icon: '🎲', col: '#94a3b8', dynamic: true }
   };
 
   // Sorteia a variante de um campeão. Se o jogador "tem" um shiny (c.shiny),
@@ -600,7 +659,7 @@
   T.MODES = {
     historia: '📖 História',
     classico: '⚔️ Clássico',
-    infinito: '♾️ Infinito',
+    infinito: '♾️ Calamidade',
     sobrevivencia: '🧟 Sobrevivência'
   };
 
@@ -913,6 +972,23 @@
       list = [{ n: T.SKN[c.sk].split(' ')[1], k: c.sk, cd: T.SKC[c.sk] || 7, sprite: '' }];
     }
     list = list.filter(s => s && typeof s === 'object');
+    if (T.isBoss(c)) {
+      c.kind = 'chefe';
+      if (!list.length) list = [T.mkSkill('normal', c), T.mkSkill('media', c)];
+      c.sks = list.map((s, i) => {
+        const tier = s.tier || (i === 0 ? 'normal' : i === 1 ? 'media' : 'ultimate');
+        s.tier = tier;
+        const out = T.normSkill(s) || s;
+        out.tier = tier;
+        return T.clampSkill(out);
+      });
+      while (c.sks.length < 2) c.sks.push(T.clampSkill(T.mkSkill(c.sks.length ? 'media' : 'normal', c)));
+      const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
+      if (c.sks.length > maxSk) c.sks = c.sks.slice(0, maxSk);
+      c.bossHp = Math.max(100, Math.round(T.num(c.bossHp, 1000)));
+      c.bossEvo = Math.max(0, Math.min(20, Math.round(T.num(c.bossEvo, 0))));
+      return c;
+    }
     c.sks = T.TIERS.map(tier => {
       const idx = list.findIndex(s => s.tier === tier);
       const found = idx >= 0 ? list.splice(idx, 1)[0] : list.shift();

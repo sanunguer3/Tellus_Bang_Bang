@@ -7,14 +7,14 @@
   const cl = value => String(value == null ? '' : value).replace(/[<>"&'`\\]/g, '');
 
   function sanSkill(raw, tier) {
-    const ti = T.TIER[tier];
+    const ti = T.TIER[tier] || T.TIER.ultimate || { n: 'Habilidade', mult: 1, cd: 10, color: '#a78bfa' };
     let base;
     if (raw) {
       const copy = T.clone(raw);
       copy.tier = tier;
       base = T.normSkill(copy);
     } else {
-      base = T.mkSkill(tier);
+      base = T.mkSkill(tier in T.TIER ? tier : 'ultimate');
     }
     const num = (v, min, max, def) => {
       const n = +v;
@@ -91,8 +91,10 @@
         lvl: T.lvlOf({ lvl: x.lvl }),
         xp: Math.max(0, Math.floor(+x.xp || 0)),
         tag: T.TAGS.includes(x.tag) ? x.tag : 'dps',
-        kind: x.kind === 'criatura' || x.tipo === 'criatura' ? 'criatura' : 'campeao',
+        kind: x.kind === 'chefe' ? 'chefe' : (x.kind === 'criatura' || x.tipo === 'criatura' ? 'criatura' : 'campeao'),
         livre: !!x.livre,
+        bossHp: Math.max(100, Math.round(T.num(x.bossHp, 1000))),
+        bossEvo: Math.max(0, Math.min(20, Math.round(T.num(x.bossEvo, 0)))),
         p: k(T.PD, x.p, 'corajosa'),
         id: String(x.id || ''),
         dono: String(x.dono || ''),
@@ -123,18 +125,31 @@
       // Shiny "possuído" pelo jogador: prevalece sobre o sorteio na luta.
       if (Object.hasOwn(T.SHINY, x.shiny)) c.shiny = x.shiny;
 
-      // Campeões antigos podem ter 0–3 habilidades e sem tier. A regra atual
-      // é sempre ter exatamente 3: normal, média e ultimate.
       let raw = Array.isArray(x.sks)
-        ? x.sks.filter(s => s && typeof s === 'object').slice(0, 3)
+        ? x.sks.filter(s => s && typeof s === 'object')
         : [];
       if (!raw.length && x.sk) raw = [{ k: x.sk }];
 
-      c.sks = T.TIERS.map(tier => {
-        const idx = raw.findIndex(s => s.tier === tier);
-        const found = idx >= 0 ? raw.splice(idx, 1)[0] : raw.shift();
-        return sanSkill(found, tier);
-      });
+      if (c.kind === 'chefe') {
+        const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
+        raw = raw.slice(0, maxSk);
+        if (!raw.length) raw = [null, null];
+        c.sks = raw.map((s, i) => {
+          const tier = (s && s.tier && T.TIER[s.tier]) ? s.tier : (T.TIERS[i] || 'ultimate');
+          const sk = sanSkill(s, tier);
+          sk.tier = tier;
+          return sk;
+        });
+        while (c.sks.length < 2) c.sks.push(sanSkill(null, c.sks.length ? 'media' : 'normal'));
+        if (c.sks.length > maxSk) c.sks = c.sks.slice(0, maxSk);
+      } else {
+        raw = raw.slice(0, 3);
+        c.sks = T.TIERS.map(tier => {
+          const idx = raw.findIndex(s => s.tier === tier);
+          const found = idx >= 0 ? raw.splice(idx, 1)[0] : raw.shift();
+          return sanSkill(found, tier);
+        });
+      }
 
       return c;
     } catch (err) {

@@ -83,10 +83,10 @@
 
   // "Campeões padrão" = fichas publicadas na nuvem. Nível, XP, melhorias e
   // cores são normalizados em normalizeLevel() conforme a regra da sala.
-  T.pvpStandardPool = () => T.RO.filter(c => c.id && !T.isCreature(c));
+  T.pvpStandardPool = () => T.RO.filter(c => c.id && !T.isCreature(c) && !T.isBoss(c));
 
   function pool() {
-    return (rule === 'colecao' ? T.RO : T.pvpStandardPool()).filter(c => !T.isCreature(c));
+    return (rule === 'colecao' ? T.RO : T.pvpStandardPool()).filter(c => !T.isCreature(c) && !T.isBoss(c));
   }
 
   function normalizeLevel(c) {
@@ -153,8 +153,8 @@
   }
 
   function aiFill() {
-    const pool = (rule === 'colecao' ? T.RO : T.pvpStandardPool()).filter(c => !T.isCreature(c));
-    const c = T.choose(pool.length ? pool : T.RO.filter(x => !T.isCreature(x)));
+    const pool = (rule === 'colecao' ? T.RO : T.pvpStandardPool()).filter(c => !T.isCreature(c) && !T.isBoss(c));
+    const c = T.choose(pool.length ? pool : T.RO.filter(x => !T.isCreature(x) && !T.isBoss(x)));
     return c ? [expand(normalizeLevel(c))].filter(Boolean) : [];
   }
 

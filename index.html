@@ -46,14 +46,14 @@
 </div>
 
 <section id="home">
-  <div class="logo" aria-hidden="true">💀</div>
+  <div class="logo" aria-hidden="true">📖</div>
   <h1>Tellus Bang Bang</h1>
-  <p class="tagline mut">Campeões, tipos e uma arena que se fecha.</p>
-  <button class="go" id="hb">Sala de batalha</button>
-  <button id="hpvp">⚔️ PvP por salas</button>
-  <button id="hstory">📖 Modo história</button>
-  <button id="hc">Campeões</button>
-  <button id="hh">Como jogar</button>
+  <p class="tagline mut">Uma aventura fofa de giz, campeões e batalhas na arena.</p>
+  <button class="go" id="hstory">📖 Modo história</button>
+  <button id="hb">⚔️ Sala de batalha</button>
+  <button id="hpvp">🧑‍🤝‍🧑 PvP por salas</button>
+  <button id="hc" hidden>🎨 Campeões</button>
+  <button id="hh">❓ Como jogar</button>
   <button id="hsettings">⚙️ Configurações</button>
   <div id="homeSettings" class="home-settings" hidden></div>
   <div class="login-box" id="loginBox">
@@ -118,7 +118,7 @@
     <b>Seu elenco está vazio.</b> Os antigos personagens iniciais agora ficam apenas no banco.
     <div class="row tight">
       <button id="bankimport">📥 Importar banco</button>
-      <button id="createchamp">➕ Criar campeão</button>
+      <button id="createchamp" hidden>➕ Criar campeão</button>
     </div>
   </div>
   <div class="grid" id="ro"></div>
@@ -187,12 +187,44 @@
   </div>
   <div class="row tight" id="htabs">
     <button data-tab="aventura">⚔️ Aventura</button>
+    <button data-tab="chefe">👑 Chefe</button>
+    <button data-tab="roguelike">♾️ Calamidade</button>
+    <button data-tab="sobrevivencia" style="display:none">🧟 Sobrevivência</button>
     <button data-tab="loja">🛒 Loja</button>
     <button data-tab="colecao">📚 Coleção</button>
-    <button disabled title="Novas seções serão adicionadas aqui">➕ Em breve</button>
   </div>
   <div id="hpanel"></div>
-  <p class="hint">Na primeira visita você escolhe 1 campeão comum vindo da nuvem; os demais e as cores são comprados na loja com moedas ganhas nas vitórias. Os campeões são os mesmos dos outros modos, mas aqui nível, XP, pontos e cor são fixos e próprios da história. Escolha entre Aventura, Infinito e Sobrevivência — só estes modos concedem XP e moedas.</p>
+  <p class="hint">Na primeira visita você escolhe 1 campeão comum vindo da nuvem; os demais e as cores são comprados na loja com moedas ganhas nas vitórias. Os campeões são os mesmos dos outros modos, mas aqui nível, XP, pontos e cor são fixos e próprios da história.</p>
+</section>
+
+<section id="hrogue" class="hpage">
+  <div class="row"><button id="hrback" class="sm">← Voltar</button><h1>♾️ Calamidade</h1></div>
+  <div class="row tight hhead">
+    <span class="chip hcoin">🪙 0</span>
+    <span class="chip hstage">⚔️ Estágio 1</span>
+    <span class="chip hwins">🏆 0 vitórias</span>
+  </div>
+  <div id="hrpanel"></div>
+</section>
+
+<section id="hchefe" class="hpage">
+  <div class="row"><button id="hcbback" class="sm">← Voltar</button><h1>👑 Batalha de Chefe</h1></div>
+  <div class="row tight hhead">
+    <span class="chip hcoin">🪙 0</span>
+    <span class="chip hstage">⚔️ Estágio 1</span>
+    <span class="chip hwins">🏆 0 vitórias</span>
+  </div>
+  <div id="hcbpanel"></div>
+</section>
+
+<section id="hsurv" class="hpage">
+  <div class="row"><button id="hsback" class="sm">← Voltar</button><h1>🧟 Sobrevivência</h1></div>
+  <div class="row tight hhead">
+    <span class="chip hcoin">🪙 0</span>
+    <span class="chip hstage">⚔️ Estágio 1</span>
+    <span class="chip hwins">🏆 0 vitórias</span>
+  </div>
+  <div id="hspanel"></div>
 </section>
 
 <section id="hloja" class="hpage">
@@ -232,6 +264,7 @@
       <button id="bzp" title="Aproximar (roda do mouse)">+</button>
       <button id="bzc" title="Recentralizar a arena">⌖</button>
       <button id="bfx" class="sm" aria-pressed="false" title="Desligar efeitos visuais e mostrar só as sprites">✨ Efeitos</button>
+      <button id="bfs" class="sm" aria-pressed="false" title="Tela cheia">⛶ Tela cheia</button>
     </div>
     <div id="info"></div>
     <div id="prep">
@@ -256,6 +289,15 @@
         <button id="bstats" title="Ver a contribuição de cada campeão na luta">📊 Contribuições</button>
       </div>
     </div>
+    <div id="roguepick" class="off" role="dialog" aria-modal="true" aria-live="polite">
+      <div class="rogue-card">
+        <div class="rogue-head">
+          <b id="roguepicktitle">✨ Escolha uma melhoria</b>
+          <small id="roguepicksub"></small>
+        </div>
+        <div id="roguechoices" class="rogue-choices"></div>
+      </div>
+    </div>
   </div>
   <div id="hud" aria-label="Seu time"></div>
   <div id="hud2">
@@ -265,6 +307,7 @@
     <button id="bu">Atacar (U)</button>
     <button id="bi">Finalizar (I)</button>
     <button id="bo">Focar (O)</button>
+    <button id="gspd" class="sm" title="Velocidade do jogo">⏩ 1x</button>
     <button id="blog" class="sm" aria-pressed="false" title="Mostrar ou ocultar o registro da batalha">📜 Registro</button>
     <button id="bq" class="sm">Sair</button>
     <span class="hint">Comandos valem para o líder (★) e só um por vez — <b>Livre</b> cancela a ordem ativa. Troque de líder com A/D, 1–4 ou tocando nele (atalhos configuráveis em Configurações). Toque num inimigo para focar; toque dentro da arena para o líder querer ir naquela direção. Fora da arena, arraste para mover a câmera. Use a roda do mouse ou os botões +/− para ajustar o zoom e ⌖ para recentralizar.</span>

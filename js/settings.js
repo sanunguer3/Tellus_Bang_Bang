@@ -22,6 +22,12 @@
       `<button type="button" class="sm keycap" data-key="${esc(a.id)}" ` +
       `aria-label="Alterar tecla de ${esc(a.label)}">${keyLabel(T.keys[a.id])}</button></div>`
     ).join('');
+    const camTargets = [
+      ['lider', 'Líder selecionado'],
+      ['baixo', 'Aliado com menos vida'],
+      ['perto', 'Mais próximo do inimigo'],
+      ['centro', 'Centro do time']
+    ];
     panel.innerHTML =
       '<div class="settings-card">' +
         '<h2>⚙️ Configurações</h2>' +
@@ -31,12 +37,28 @@
             '<h3>🔊 Áudio</h3>' +
             '<div class="row tight"><button type="button" class="sm" id="setmute">' +
               (audio.muted ? '🔇 Silenciado' : '🔊 Ligado') + '</button></div>' +
-            '<label class="pause-slider"><span>Voltar som <b id="setvollbl"></b></span>' +
+            '<label class="pause-slider"><span>Volume geral <b id="setvollbl"></b></span>' +
               '<input id="setvol" type="range" min="0" max="100" aria-label="Volume geral"></label>' +
             '<label class="pause-slider"><span>Música <b id="setmusiclbl"></b></span>' +
               '<input id="setmusic" type="range" min="0" max="100" aria-label="Volume da música"></label>' +
             '<label class="pause-slider"><span>Efeitos <b id="setsfxlbl"></b></span>' +
               '<input id="setsfx" type="range" min="0" max="100" aria-label="Volume dos efeitos"></label>' +
+          '</div>' +
+          '<div class="settings-col">' +
+            '<h3>🎥 Câmera e efeitos</h3>' +
+            '<label class="pause-slider"><span>Zoom <b id="setzoomlbl"></b></span>' +
+              '<input id="setzoom" type="range" min="75" max="240" step="5" aria-label="Zoom da câmera"></label>' +
+            '<label class="pause-slider"><span>Tamanho dos efeitos <b id="setfxlbl"></b></span>' +
+              '<input id="setfxscale" type="range" min="50" max="180" step="5" aria-label="Tamanho dos efeitos visuais"></label>' +
+            '<label class="pause-slider"><span>Modo da câmera</span>' +
+              '<select id="setcammode" aria-label="Modo da câmera">' +
+                '<option value="fixa">Fixa</option>' +
+                '<option value="seguir">Seguir</option>' +
+              '</select></label>' +
+            '<label class="pause-slider"><span>Quem a câmera segue</span>' +
+              '<select id="setcamtarget" aria-label="Quem a câmera segue">' +
+                camTargets.map(([v,l]) => `<option value="${v}">${l}</option>`).join('') +
+              '</select></label>' +
           '</div>' +
           '<div class="settings-col">' +
             '<h3>⌨️ Atalhos</h3>' +
@@ -47,10 +69,10 @@
         '</div>' +
       '</div>';
     bind();
-    syncVolumes();
+    syncValues();
   }
 
-  function syncVolumes() {
+  function syncValues() {
     if (!panel) return;
     const audio = T.audio || {};
     const vals = [
@@ -67,24 +89,61 @@
     });
     const mute = T.$('#setmute');
     if (mute) mute.textContent = audio.muted ? '🔇 Silenciado' : '🔊 Ligado';
+    const zoom = T.$('#setzoom');
+    const zoomLbl = T.$('#setzoomlbl');
+    const zv = Math.round((Number(T.zoom) || 1) * 100);
+    if (zoom) zoom.value = String(zv);
+    if (zoomLbl) zoomLbl.textContent = zv + '%';
+    const fx = T.$('#setfxscale');
+    const fxLbl = T.$('#setfxlbl');
+    const fv = Math.round((Number(T.fxScale) || 1) * 100);
+    if (fx) fx.value = String(fv);
+    if (fxLbl) fxLbl.textContent = fv + '%';
+    const camMode = T.$('#setcammode');
+    if (camMode) camMode.value = T.camMode || 'fixa';
+    const camTarget = T.$('#setcamtarget');
+    if (camTarget) camTarget.value = T.camTarget || 'lider';
   }
 
   function bind() {
     const connect = (sel, fn) => {
       const el = T.$(sel);
       if (!el) return;
-      const apply = () => { fn(Number(el.value) / 100); syncVolumes(); };
+      const apply = () => { fn(Number(el.value) / 100); syncValues(); };
       el.addEventListener('input', apply);
       el.addEventListener('change', apply);
     };
     const mute = T.$('#setmute');
     if (mute) mute.addEventListener('click', () => {
       if (T.audio) T.audio.toggleMute();
-      syncVolumes();
+      syncValues();
     });
     connect('#setvol', v => T.audio && T.audio.setVolume(v));
     connect('#setmusic', v => T.audio && T.audio.setMusicVolume(v));
     connect('#setsfx', v => T.audio && T.audio.setSfxVolume(v));
+
+    const zoom = T.$('#setzoom');
+    if (zoom) {
+      const applyZoom = () => { if (T.setZoom) T.setZoom(Number(zoom.value) / 100); syncValues(); };
+      zoom.addEventListener('input', applyZoom);
+      zoom.addEventListener('change', applyZoom);
+    }
+    const fx = T.$('#setfxscale');
+    if (fx) {
+      const applyFx = () => { if (T.setFxScale) T.setFxScale(Number(fx.value) / 100); syncValues(); };
+      fx.addEventListener('input', applyFx);
+      fx.addEventListener('change', applyFx);
+    }
+    const camMode = T.$('#setcammode');
+    if (camMode) camMode.addEventListener('change', () => {
+      if (T.setCamMode) T.setCamMode(camMode.value);
+      syncValues();
+    });
+    const camTarget = T.$('#setcamtarget');
+    if (camTarget) camTarget.addEventListener('change', () => {
+      if (T.setCamTarget) T.setCamTarget(camTarget.value);
+      syncValues();
+    });
 
     panel.querySelectorAll('[data-key]').forEach(btn => {
       btn.addEventListener('click', () => {

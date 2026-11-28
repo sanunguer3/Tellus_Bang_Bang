@@ -4,14 +4,14 @@
 (function (T) {
   'use strict';
 
-  const SCREENS = ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hloja', 'hcolecao', 'pvp'];
+  const SCREENS = ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'];
   const ROUTE = {
     home: 'home', help: 'help', menu: 'menu', ed: 'ed', g: 'g',
-    hist: 'aventura', hloja: 'loja', hcolecao: 'colecao', pvp: 'pvp'
+    hist: 'aventura', hrogue: 'roguelike', hchefe: 'chefe', hsurv: 'sobrevivencia', hloja: 'loja', hcolecao: 'colecao', pvp: 'pvp'
   };
   const SCREEN = {
     home: 'home', help: 'help', menu: 'menu', ed: 'ed', g: 'g',
-    aventura: 'hist', hist: 'hist', loja: 'hloja', colecao: 'hcolecao', pvp: 'pvp'
+    aventura: 'hist', hist: 'hist', roguelike: 'hrogue', hrogue: 'hrogue', chefe: 'hchefe', hchefe: 'hchefe', sobrevivencia: 'hsurv', hsurv: 'hsurv', loja: 'hloja', colecao: 'hcolecao', pvp: 'pvp'
   };
 
   let stack = ['home'];
@@ -69,13 +69,18 @@
     if (screen === 'menu' && T.renderMenu && !opts.noRender) T.renderMenu();
     updateBackButton();
     onApply.slice().forEach(fn => {
-      try { fn(screen, prev, opts); } catch (err) { /* um hook não derruba os outros */ }
+      try { fn(screen, prev, opts); } catch (err) { console.error('nav onApply falhou', err); }
     });
   }
 
   function go(screen, opts) {
     opts = opts || {};
     if (SCREENS.indexOf(screen) < 0) return;
+    if (screen === 'ed' && !(T.user && T.user.admin)) {
+      T.toast && T.toast('Apenas o dono pode usar o criador de fichas.', 'warn');
+      screen = 'home';
+      opts.replace = true;
+    }
     if (screen === T.screen && !opts.force) return;
 
     // A luta é efêmera: volta exatamente para a tela que a abriu.
@@ -121,7 +126,12 @@
       expected.splice(i, 1);
       return;
     }
-    const screen = screenFromHash(hash);
+    let screen = screenFromHash(hash);
+    if (screen === 'ed' && !(T.user && T.user.admin)) {
+      T.toast && T.toast('Apenas o dono pode usar o criador de fichas.', 'warn');
+      screen = 'home';
+      writeUrl(hashFor('home'), true);
+    }
     if (!screen || screen === T.screen) return;
     const k = stack.lastIndexOf(screen);
     stack = k >= 0 ? stack.slice(0, k + 1) : [screen];

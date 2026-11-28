@@ -18,7 +18,7 @@
 
   const MODE_DESC = {
     classico: 'Uma batalha por vez. O último time com alguém vivo vence.',
-    infinito: 'Ao vencer, você escolhe se quer continuar; a IA fica mais forte a cada rodada.',
+    infinito: 'Roguelike de sobrevivência: inimigos deixam energia, você sobe de nível e escolhe melhorias. A arena não fecha.',
     sobrevivencia: 'Zumbis, demônios e criaturas fracas chegam sem parar. Campeões fortes aparecem de vez em quando, com mais frequência conforme o tempo passa. A arena não fecha.'
   };
   // História tem entrada e progresso próprios; nunca aparece nesta sala.
@@ -66,8 +66,12 @@
 
     T.$('#modedesc').textContent = MODE_DESC[T.mode] || '';
     // Criaturas ficam separadas: elas podem aparecer na arena, mas não entram
-    // no elenco jogável do jogador.
-    const roster = T.RO.filter(c => !T.isCreature(c));
+    // no elenco jogável do jogador. Campeões seed/filler só aparecem para o dono.
+    const roster = T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
+    if (!T.isGameOwner()) {
+      const allowed = new Set(roster.map(c => c.n));
+      T.pickNames = T.pickNames.filter(n => allowed.has(n));
+    }
     T.$('#cnt').textContent = T.pickNames.length + '/3 escolhidos · ' + roster.length + ' campeões no elenco';
 
     const empty = !roster.length;
@@ -188,12 +192,17 @@
   const play = T.$('#play');
   if (play) {
     play.addEventListener('click', () => {
-      if (!T.RO.length) {
+      const playable = T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
+      if (!playable.length) {
         T.toast('Seu elenco está vazio. Importe o banco ou crie um campeão.', 'warn', 5000);
         return;
       }
+      if (!T.isGameOwner()) {
+        const allowed = new Set(playable.map(c => c.n));
+        T.pickNames = T.pickNames.filter(n => allowed.has(n));
+      }
       if (!T.pickNames.length) {
-        T.pickNames = T.RO.slice(0, 3).map(c => c.n);
+        T.pickNames = playable.slice(0, 3).map(c => c.n);
         T.savePick();
       }
       T.startBattle();

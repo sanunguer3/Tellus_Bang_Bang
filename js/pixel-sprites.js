@@ -74,6 +74,7 @@
     const eye = rgba('#f8fafc',255), white = rgba('#ffffff',255);
     const skin = rgba(c.f === 'demonio' ? '#d8a0a0' : c.f === 'criatura' ? '#c9d8b0' : '#f1c9a5',255);
     const isCreature = T.isCreature(c);
+    const isBoss = T.isBoss && T.isBoss(c);
     const legY = 22, bodyY = 13, headY = 6;
 
     // shadow
@@ -153,7 +154,7 @@
     return toImage(px,W,H,S);
   }
 
-  function keyChamp(c, cast) { return 'c:' + (c.n||'') + '|' + (c.t||'') + '|' + (c.f||'') + '|' + (c.r||'') + '|' + (T.isCreature(c)?'cr':'ch') + '|' + (cast ? (cast.n||cast.tier||'cast') : 'base'); }
+  function keyChamp(c, cast) { return 'c:' + (c.n||'') + '|' + (c.t||'') + '|' + (c.f||'') + '|' + (c.r||'') + '|' + (T.isBoss(c)?'bs':T.isCreature(c)?'cr':'ch') + '|' + (cast ? (cast.n||cast.tier||'cast') : 'base'); }
   function keyProj(skill,c) { const s = skill || {}; return 'p:' + (s.n||'') + '|' + (s.cat||'dano') + '|' + (s.mode||'') + '|' + (c&&c.t||''); }
 
   function getOr(k, fn) { if (cache.has(k)) return cache.get(k); const im = fn(); cache.set(k, im); return im; }

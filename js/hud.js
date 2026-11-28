@@ -85,10 +85,13 @@
     const wrap = T.$('#hitbars');
     if (!wrap) return;
     const alive = G.us.filter(u => u.team !== 0 && u.alive);
-    const recent = alive
-      .filter(u => u.hurtUntil > G.T)
-      .sort((a, b) => (a.hurtSeq || 0) - (b.hurtSeq || 0))
-      .slice(-3);
+    const rogue = !!G.rogue;
+    const recent = rogue
+      ? alive.filter(u => u._infBoss).sort((a, b) => (b.hpM || 0) - (a.hpM || 0))
+      : alive
+        .filter(u => u.hurtUntil > G.T)
+        .sort((a, b) => (a.hurtSeq || 0) - (b.hurtSeq || 0))
+        .slice(-3);
     const keep = new Set(recent.map(u => u.id));
 
     T.hudRefs.hit.forEach((r, id) => {
@@ -97,7 +100,7 @@
       T.hudRefs.hit.delete(id);
     });
 
-    if (G.over || alive.length < 2 || !recent.length) return;
+    if (G.over || (!rogue && (alive.length < 2 || !recent.length)) || (rogue && !recent.length)) return;
 
     recent.forEach(u => {
       let r = T.hudRefs.hit.get(u.id);
@@ -110,15 +113,17 @@
       const pct = Math.max(0, Math.min(100, 100 * u.hp / u.hpM));
       T.setWidth(r.bar, pct);
       r.hp.textContent = Math.ceil(Math.max(0, u.hp)) + '/' + Math.round(u.hpM);
-      // O mais recente fica no topo.
       wrap.insertBefore(r.d, wrap.firstChild);
     });
   }
 
   T.buildHud = () => {
+    if (T.syncSpeedBtn) T.syncSpeedBtn();
     const hud = T.$('#hud');
     const hudE = T.$('#hudE');
     if (!hud || !hudE || !T.G) return;
+    const g = T.$('#g');
+    if (g) g.classList.toggle('rogue', !!T.G.rogue);
     const own = T.mine();
     const enemies = T.G.us.filter(u => u.team !== 0);
     hud.innerHTML = own.map((u, i) => unitHtml(u, i)).join('');
@@ -223,11 +228,12 @@
         ? '⚔️ PvP ' + (G.pvpCoop ? '2v2 · equipe ' + (G.pvpTeam + 1) : '1v1') +
           ' · ' + (G.pvpRival || 'Adversário')
         : G.history ? (G.histMode === 'aventura'
-          ? '📖 História · estágio ' + G.stage
+          ? '📖 História · estágio ' + G.stage + (G.advBossStage ? ' · 👑 Chefe' : '')
+          : G.histMode === 'chefe' ? '📖 👑 Batalha de Chefe' + (G.bossName ? ' · ' + G.bossName : '')
           : G.histMode === 'sobrevivencia' ? '📖 🧟 Sobrevivência'
-            : '📖 ♾️ Infinito · rodada ' + G.round)
+            : '📖 ♾️ Calamidade · nv. ' + ((G.rogue && G.rogue.level) || 1))
           : G.mode === 'sobrevivencia' ? '🧟 Sobrevivência'
-            : G.mode === 'infinito' ? '♾️ Infinito · rodada ' + G.round
+            : G.mode === 'infinito' ? '♾️ Calamidade · nv. ' + ((G.rogue && G.rogue.level) || 1)
               : '⚔️ Clássico';
     }
     const arenaEl = T.$('#garena');
@@ -246,7 +252,8 @@
       if (prep) timeEl.textContent = '⏳ ' + Math.max(0, Math.ceil(G.prepLeft)) + 's';
       else if (G.over) timeEl.textContent = G.over;
       else timeEl.textContent = '⏱ ' + Math.floor(G.T) + 's' +
-        (G.mode === 'sobrevivencia' ? ' · onda ' + G.wave : '');
+        (G.mode === 'sobrevivencia' ? ' · onda ' + G.wave : '') +
+        (G.mode === 'infinito' && G.rogue ? ' · ⚡ ' + (G.rogue.energy || 0) + ' · XP ' + (G.rogue.xp || 0) + '/' + (G.rogue.xpNeed || 0) : '');
     }
 
     const prepEl = T.$('#prep');
@@ -328,7 +335,7 @@
   const reportUnits = () => {
     const G = T.G;
     if (!G || !G.us) return [];
-    return G.us.filter(u => u && u.c && !T.isCreature(u.c));
+    return G.us.filter(u => u && u.c && !T.isCreature(u.c) && !T.isBoss(u.c));
   };
   const myTeam = () => (T.G && T.G.pvp ? T.G.pvpTeam : 0);
 

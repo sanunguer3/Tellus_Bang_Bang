@@ -181,11 +181,31 @@
     T.fx(b.x, b.y - 22, '☠️', '#fca5a5');
     T.fx(b.x, b.y - 10, '', '#fca5a5', 'spark', 10);
     if (T.shake) T.shake(4, 0.18);
-    if (G.mode === 'sobrevivencia' && b.team !== 0) {
-      G.kills = (G.kills || 0) + 1;
-      // Reposição rápida quando um inimigo cai, sem parar o spawn por tempo.
-      const quick = Math.max(0.45, T.survivalInterval(G.T) * 0.45);
-      G.spawnQ.push(G.T + quick * (0.8 + Math.random() * 0.5));
+    if (b.team !== 0) {
+      if (G.mode === 'sobrevivencia') {
+        G.kills = (G.kills || 0) + 1;
+        const quick = Math.max(0.45, T.survivalInterval(G.T) * 0.45);
+        G.spawnQ.push(G.T + quick * (0.8 + Math.random() * 0.5));
+      } else if ((G.mode === 'infinito' || G.histMode === 'infinito') && G.rogue) {
+        G.kills = (G.kills || 0) + 1;
+        const cfg = T.INFINITE || {};
+        const R = G.rogue;
+        const boss = !!b._infBoss;
+        const energy = boss ? (cfg.bossEnergy || 90) : (cfg.energyMin || 8) + T.rnd((cfg.energyMax || 14) - (cfg.energyMin || 8) + 1);
+        grantInfiniteEnergy(energy, boss);
+        if (boss) {
+          R.bossKills = (R.bossKills || 0) + 1;
+          R.bossAlive = false;
+          if (b._infChamp && b._infName) {
+            const base = (T.RO || []).find(c => c.n === b._infName && !T.isCreature(c) && !T.isBoss(c));
+            if (base && !R.bossPool.some(c => c.n === base.n)) R.bossPool.push(T.clone(base));
+          }
+          T.toast('👑 Mini chefe derrotado! +' + energy + ' energia', 'ok', 2200);
+        }
+        if (killer && killer.team === 0 && killer.shieldKill) killer.shield = (killer.shield || 0) + killer.shieldKill;
+        const quick = Math.max(0.6, infiniteInterval(G.T) * 0.5);
+        G.spawnQ.push(G.T + quick * (0.8 + Math.random() * 0.5));
+      }
     }
   }
 
@@ -194,7 +214,9 @@
     const G = T.G;
     if (!G || !b || !b.alive || amount <= 0) return 0;
     const attacker = meta && meta.attacker;
-    if (meta && meta.crit && attacker) statAdd(attacker, 'crits', 1);
+    if (meta && meta.crit && attacker) {
+      statAdd(attacker, 'crits', 1);
+    }
     let left = amount;
     if (b.shield > 0) {
       const absorbed = Math.min(b.shield, left);
@@ -207,6 +229,9 @@
     if (attacker) {
       statAdd(attacker, 'dmg', left);
       credit(b, attacker, left);
+    }
+    if (b.thorns && attacker && attacker.alive && attacker !== b && !(meta && meta.noThorns)) {
+      T.damage(attacker, left * b.thorns, 'foi ferido por espinhos', { attacker: b, noThorns: true });
     }
     b.fl = G.T + 0.12;
     // Marca usada pelo HUD para mostrar a vida no topo quando há vários inimigos.
@@ -289,7 +314,7 @@
     }
 
     // Sanguinária e o efeito Roubar vida recuperam parte do dano causado.
-    const steal = (pa.lifesteal || 0) + (a.stealT > G.T ? pow(a, 'stealPow', T.EFX.drain.pct) : 0);
+    const steal = (pa.lifesteal || 0) + (a.stealT > G.T ? pow(a, 'stealPow', T.EFX.drain.pct) : 0) + (a.vamp || 0);
     if (steal && dmg > 0 && a.alive) {
       const before = a.hp;
       a.hp = Math.min(a.hpM, a.hp + dmg * steal);
@@ -502,7 +527,7 @@
         const picked = primary && primary.alive && primary.team !== u.team ? primary : null;
         targets = picked ? [picked] : [];
       } else if (s.mode === 'contato') {
-        targets = enemies.filter(e => T.dist(u, e) < s.rad);
+        targets = enemies.filter(e => T.dist(u, e) < (s.rad || 70) * (u.areaMult || 1));
       } else {
         const picked = primary && primary.alive && primary.team !== u.team
           ? primary : nearest(enemies);
@@ -510,7 +535,7 @@
       }
       if (ef.area && targets.length) {
         const center = targets[0];
-        targets = enemies.filter(e => T.dist(e, center) < s.rad);
+        targets = enemies.filter(e => T.dist(e, center) < (s.rad || 70) * (u.areaMult || 1));
       }
       targets.forEach(e => {
         if (s.cat === 'dano') T.hit(u, e, s.mult);
@@ -559,7 +584,7 @@
     );
 
     const support = direct && alvo === 'self' ? [u]
-      : (ef.area ? allies.filter(a => T.dist(a, anchor) < s.rad) : [lowAlly]);
+      : (ef.area ? allies.filter(a => T.dist(a, anchor) < (s.rad || 70) * (u.areaMult || 1)) : [lowAlly]);
 
     if (ef.heal && support.length) {
       const c = T.efCfg(s, 'heal');
@@ -598,7 +623,7 @@
 
     const ox = targets[0] ? targets[0].x : u.x;
     const oy = targets[0] ? targets[0].y : u.y;
-    if (s.mode === 'contato' || ef.area) T.fx(ox, oy, '', T.CC[s.cat], 'r2', s.rad);
+    if (s.mode === 'contato' || ef.area) T.fx(ox, oy, '', T.CC[s.cat], 'r2', (s.rad || 70) * (u.areaMult || 1));
     else T.fx(ox, oy, '', T.CC[s.cat], 'ring');
     // A sprite `sprite` é exclusiva do projétil (T.shoot). Não desenhar imagem
     // genérica no alvo: isso fazia a mesma arte aparecer em lugares diferentes.
@@ -643,12 +668,13 @@
       return pets < T.BAL.summonMax ? 42 : -1;
     }
     const objKeys = Object.keys(T.OBJ_EF || {}).filter(k => ef[k]);
+    const am = u.areaMult || 1;
     if (fieldKeys.length && s.cat !== 'dano') {
-      return target && T.dist(u, target) < s.rng + s.rad ? 48 : -1;
+      return target && T.dist(u, target) < (s.rng || 150) * am + (s.rad || 70) * am ? 48 : -1;
     }
     if (objKeys.length && s.cat !== 'dano') {
       const hasTrap = objKeys.indexOf('trap') >= 0;
-      if (hasTrap) return target && T.dist(u, target) < s.rng + s.rad ? 44 : -1;
+      if (hasTrap) return target && T.dist(u, target) < (s.rng || 150) * am + (s.rad || 70) * am ? 44 : -1;
       return 36; // wall/totem: pode usar preventivamente
     }
     const offensive = s.cat === 'dano' || !!ef.push || !!ef.pull || negKeys.length > 0 || fieldKeys.length > 0 || objKeys.indexOf('trap') >= 0;
@@ -656,7 +682,7 @@
     if (s.cat === 'dano' && !(s.mult > 0) && !negKeys.length && !fieldKeys.length) return -1;
 
     if (s.mode === 'contato') {
-      const inRange = G.us.filter(e => e.alive && e.team !== u.team && T.dist(u, e) < s.rad);
+      const inRange = G.us.filter(e => e.alive && e.team !== u.team && T.dist(u, e) < (s.rad || 70) * (u.areaMult || 1));
       if (!inRange.length) return -1;
       let score = 20 + s.mult * 10 + inRange.length * 14;
       if (s.tier === 'ultimate') score += 12 + inRange.length * 6;
@@ -664,7 +690,7 @@
       return score;
     }
 
-    if (T.dist(u, target) > s.rng) return -1;
+    if (T.dist(u, target) > (s.rng || 150) * (u.areaMult || 1)) return -1;
     let score = 18 + s.mult * 10 + T.rel(u.c, target.c) * 6;
     if (s.tier === 'ultimate') score += target.hp / target.hpM > 0.5 ? 16 : 5;
     if (s.tier === 'media') score += 4;
@@ -696,7 +722,7 @@
   function finishSeq(u, seq) {
     if (!u || u.hitSeq !== seq) return;
     u.hitSeq = null;
-    seq.s.t = seq.s.cd;
+    seq.s.t = seq.s.cd * (u.cdr || 1);
   }
 
   // Conta um acerto (ou uma tentativa que expirou). Não recarrega antes do fim.
@@ -725,7 +751,7 @@
     const s = seq.s;
     if (s.mode === 'proj') {
       seq.waiting = true;
-      T.shoot(u, target, s.mult, s.pspd, s.sprite, s, s.rng, seq);
+      T.shoot(u, target, s.mult, s.pspd, s.sprite, s, (s.rng || 150) * (u.areaMult || 1), seq);
     } else {
       T.apply(u, s, target);
       seqHit(u, seq, target);
@@ -776,7 +802,7 @@
     u.aimFace = target && Math.abs(target.x - u.x) > 6
       ? (target.x < u.x ? -1 : 1) : 0;
     // Ataques sequenciais só entram em recarga quando o último golpe termina.
-    if (!isMultiHit(s)) s.t = s.cd;
+    if (!isMultiHit(s)) s.t = s.cd * (u.cdr || 1);
     // Sprite do golpe: troca o boneco durante a preparação e um pouco depois
     // do disparo, para o "fenômeno" durar o tempo de ver a habilidade.
     u.castSkill = s;
@@ -787,16 +813,15 @@
     // preparada e volta ao normal logo depois do disparo.
     u.popDur = t + 0.55;
     u.popT = G.T + u.popDur;
-    // Ultimate do líder selecionado: aproximação curta da câmera nele.
-    if (s.tier === 'ultimate' && u.team === 0 && u === T.mine()[T.selI]) {
-      T.focusCamera(t + 0.9);
-      if (T.shake) T.shake(2.2, 0.2);
+    // Impacto especial/ultimate: apenas feedback visual, sem zoom.
+    if ((s.tier === 'ultimate' || s.tier === 'especial') && u.team === 0) {
+      if (T.shake) T.shake(s.tier === 'ultimate' ? 2.2 : 1.2, 0.18);
     }
     if (s.tier === 'ultimate') T.fx(u.x, u.y - 20, '', '#fbbf24', 'spark', 8);
     // Depois de preparar o golpe, dá um passo na direção do alvo se ele estiver
     // longe: o movimento acontece com o ataque, não antes dele.
     const direct = s.cat === 'buff' || s.cat === 'debuff';
-    if (!direct && target && T.dist(u, target) > (s.rng || 150) * 0.75) {
+    if (!direct && target && T.dist(u, target) > (s.rng || 150) * (u.areaMult || 1) * 0.75) {
       u.approachT = G.T + 1.1;
     }
     T.callout(u, (T.TIER[s.tier] || T.TIER.normal).icon + ' ' + s.n, 'cast');
@@ -835,7 +860,7 @@
     }
     if (!direct && s.mode === 'proj' && target) {
       if (seq) seq.waiting = true;
-      T.shoot(u, target, s.mult, s.pspd, s.sprite, s, s.rng, seq);
+      T.shoot(u, target, s.mult, s.pspd, s.sprite, s, (s.rng || 150) * (u.areaMult || 1), seq);
     } else {
       T.apply(u, s, target);
     }
@@ -846,7 +871,8 @@
     const G = T.G;
     if (!G || u.wind || u.hitSeq) return;
     const ai = !humanControlled(u) ? (T.AI_LEVELS[G.aiLevel] || T.AI_LEVELS.normal) : null;
-    const ready = u.ss.filter(s => s.t <= 0);
+    const skillPool = u.isBoss ? u.ss.slice(0, Math.max(1, u.bossSkillsUnlocked || 2)) : u.ss;
+    const ready = skillPool.filter(s => s.t <= 0);
     if (!ready.length) return;
     let best = null;
     let bestScore = 0;
@@ -961,7 +987,7 @@
   // Caixa de bônus mais próxima que vale a pena buscar.
   function boxTarget(u) {
     const G = T.G;
-    if (!G || !G.boxes || !G.boxes.length) return null;
+    if (!G || !G.boxes || !G.boxes.length || u.isBoss || u._infBoss) return null;
     const pi = T.PI[u.c.p] || {};
     const reach = pi.greed ? 280 : 78;
     let best = null;
@@ -1008,7 +1034,7 @@
 
       let chance = 0.14;
       if (u.at <= 0) chance += 0.36;
-      if (u.ss && u.ss.some(s => s.t <= 0)) chance += 0.14;
+      if (u.ss && (u.isBoss ? u.ss.slice(0, Math.max(1, u.bossSkillsUnlocked || 2)) : u.ss).some(s => s.t <= 0)) chance += 0.14;
       if (d < 180) chance += 0.22;
       u.approachT = target && Math.random() < chance
         ? G.T + 0.5 + Math.random() * 0.65
@@ -1179,6 +1205,27 @@
     const steer = wishSteer(u, G, dx, dy, mode, dt);
     dx = steer.x;
     dy = steer.y;
+    if (u.hazardFleeT > G.T && G.haz && G.haz.length) {
+      let hx = 0, hy = 0;
+      G.haz.forEach(h => {
+        const ddx = u.x - h.x, ddy = u.y - h.y;
+        const d = Math.hypot(ddx, ddy) || 1;
+        if (d < h.r + 40) {
+          const w = (h.r + 40 - d) / (h.r + 40);
+          hx += ddx / d * w;
+          hy += ddy / d * w;
+        }
+      });
+      const hl = Math.hypot(hx, hy);
+      if (hl > 0.001) {
+        dx = hx / hl;
+        dy = hy / hl;
+        boost = Math.max(boost, 1.15);
+      } else {
+        u.hazardFleeT = 0;
+      }
+    }
+    if (u.isBoss && !u.bossMoved) { dx = 0; dy = 0; }
     const speed = (T.BAL.moveBase + T.BAL.moveSpd * u.spd) * boost *
       T.speedFactor(u, G, slow);
     const len = Math.hypot(dx, dy) || 1;
@@ -1195,7 +1242,7 @@
     } else if (attackTarget) {
       u.aimFace = 0;
     }
-    if (canAttack && u.at <= 0 && attackTarget && T.dist(u, attackTarget) <= rng + 2) {
+    if (canAttack && u.at <= 0 && attackTarget && T.dist(u, attackTarget) <= rng + 2 + Math.max(0, (u.unitR || 22) - 22) + Math.max(0, ((attackTarget && attackTarget.unitR) || 22) - 22)) {
       u.at = 1;
       // Ataque básico usa a sprite do golpe normal, se o campeão tiver uma.
       const normal = u.ss[0];
@@ -1258,6 +1305,14 @@
     } else if (u.regenT <= G.T && u.regenT) {
       u.regenT = 0;
       u.regenD = 0;
+    }
+    if (u.regen && tick && u.alive && u.hp < u.hpM) {
+      const before = u.hp;
+      u.hp = Math.min(u.hpM, u.hp + u.hpM * u.regen * T.BAL.dotTick / 3);
+      if (u.hp > before) {
+        statAdd(u, 'heal', u.hp - before);
+        T.fx(u.x, u.y - 18, '+' + Math.round(u.hp - before), '#86efac');
+      }
     }
 
     if (u.shieldT <= G.T) u.shield = 0;
@@ -1409,6 +1464,8 @@
         T.callout(u, '🌀 sugado', 'push');
       }
     }
+    // Tenta sair do efeito de chão por alguns segundos para não morrer de bobeira.
+    u.hazardFleeT = Math.max(u.hazardFleeT || 0, G.T + 2.2);
   }
 
   // Zonas criadas por habilidades usam exatamente o mesmo motor dos perigos
@@ -1424,7 +1481,7 @@
       ownerId: u ? u.id : -1,
       x: p.x,
       y: p.y,
-      r: Math.max(T.SKILL_RANGE.radMin, Math.abs(Number.isFinite(+cfg.p) ? +cfg.p : 55)),
+      r: Math.max(T.SKILL_RANGE.radMin, Math.abs(Number.isFinite(+cfg.p) ? +cfg.p : 55)) * (u && u.areaMult || 1),
       type,
       born: G.T,
       life: Math.max(0.5, Math.abs(Number.isFinite(+cfg.d) ? +cfg.d : 6)),
@@ -1457,7 +1514,7 @@
     if (!G || !type) return null;
     const cfg = T.efCfg(s, key);
     const p = clampInside(x, y, G, 0);
-    const r = Math.max(20, Math.abs(Number.isFinite(+cfg.p) ? +cfg.p : 50));
+    const r = Math.max(20, Math.abs(Number.isFinite(+cfg.p) ? +cfg.p : 50)) * (u && u.areaMult || 1);
     const life = Math.max(1, Math.abs(Number.isFinite(+cfg.d) ? +cfg.d : 6));
     const hpM = type === 'wall' ? 220 + r * 3 : type === 'totem' ? 180 + r * 2 : 40;
     const o = {
@@ -1503,6 +1560,7 @@
       unit.x = p.x;
       unit.y = p.y;
       unit.id = G.us.length;
+      if (unit.team === 0 && G.rogue) applyAllRogueMods(unit);
       G.us.push(unit);
       out.push(unit);
       T.fx(p.x, p.y - 18, '🐣 ' + c.n, '#86efac');
@@ -1614,6 +1672,304 @@
     return u;
   }
 
+  function infiniteInterval(t) {
+    const cfg = T.INFINITE || {};
+    return Math.max(cfg.spawnMin || 1.1, (cfg.spawnStart || 4.2) * Math.exp(-Math.max(0, t) / (cfg.spawnRamp || 180)));
+  }
+
+  function infiniteScale(t) {
+    const cfg = T.INFINITE || {};
+    return 1 + Math.min(cfg.scaleMax || 2.2, Math.max(0, t) / 60 * (cfg.scalePerMin || 0.035) * 60);
+  }
+
+  function applyRogueUpgradeToUnit(u, id) {
+    if (!u) return;
+    if (id === 'atk') u.atk *= 1.06;
+    else if (id === 'hp') { const before = u.hpM; u.hpM *= 1.08; u.hp = Math.min(u.hpM, u.hp + (u.hpM - before) + before * 0.08); }
+    else if (id === 'spd') u.spd = (u.spd || 0) * 1.05;
+    else if (id === 'crit') u.crit = (u.crit || 0) + 3;
+    else if (id === 'dod') u.dod = (u.dod || 0) + 3;
+    else if (id === 'cdr') u.cdr = Math.max(0.35, (u.cdr || 1) * 0.96);
+    else if (id === 'vamp') u.vamp = (u.vamp || 0) + 0.02;
+    else if (id === 'shield') u.shieldKill = (u.shieldKill || 0) + 10;
+    else if (id === 'energy') { /* tracked in R.mods */ }
+    else if (id === 'regen') u.regen = (u.regen || 0) + 0.005;
+    else if (id === 'area') u.areaMult = (u.areaMult || 1) * 1.08;
+    else if (id === 'thorns') u.thorns = (u.thorns || 0) + 0.05;
+  }
+  function applyAllRogueMods(u) {
+    const G = T.G, R = G && G.rogue;
+    if (!u || !R || !R.upgrades) return;
+    Object.keys(R.upgrades).forEach(id => {
+      for (let i = 0; i < (R.upgrades[id] || 0); i++) applyRogueUpgradeToUnit(u, id);
+    });
+  }
+
+  function grantInfiniteEnergy(amount, fromBoss) {
+    const G = T.G, R = G && G.rogue;
+    if (!G || !R) return;
+    const cfg = T.INFINITE || {};
+    const mult = 1 + (R.mods.energy || 0);
+    const gain = Math.max(0, Math.round(amount * mult));
+    R.energy = (R.energy || 0) + gain;
+    R.xp = (R.xp || 0) + gain;
+    T.fx(G.us.find(u => u.alive && u.team === 0)?.x || 0, (G.us.find(u => u.alive && u.team === 0)?.y || 0) - 28, '+' + gain + '⚡', fromBoss ? '#fde047' : '#a78bfa');
+    while (R.xp >= R.xpNeed) {
+      R.xp -= R.xpNeed;
+      R.level = (R.level || 1) + 1;
+      R.picks = (R.picks || 0) + 1;
+      R.xpNeed = (cfg.xpBase || 45) + (R.level - 1) * (cfg.xpGrowth || 28);
+      T.logEvent('⬆️ Nível roguelike ' + R.level + '! Escolha uma melhoria.', 'win', 0);
+      if (T.audio) T.audio.sfx('level');
+    }
+    if (R.picks > 0 && !R.pick) openRoguePick();
+  }
+
+  function openRoguePick() {
+    const G = T.G, R = G && G.rogue;
+    if (!G || !R || R.pick) return;
+    const pool = (T.INFINITE_UPGRADES || []).filter(u => (R.upgrades[u.id] || 0) < (u.max || 1));
+    if (!pool.length) { R.picks = 0; return; }
+    const choices = [];
+    const src = pool.slice();
+    while (choices.length < 3 && src.length) {
+      const i = T.rnd(src.length);
+      choices.push(src.splice(i, 1)[0]);
+    }
+    R.pick = choices.map(u => u.id);
+    G.phase = 'rogue';
+    if (T.showRoguePick) T.showRoguePick();
+  }
+
+  T.showRoguePick = () => {
+    const G = T.G, R = G && G.rogue;
+    const wrap = T.$('#roguepick');
+    const list = T.$('#roguechoices');
+    const sub = T.$('#roguepicksub');
+    if (!wrap || !list || !R || !R.pick) return;
+    if (sub) sub.textContent = 'Nível ' + (R.level || 1) + ' · Energia ' + (R.energy || 0) + ' · Escolhas pendentes: ' + (R.picks || 1) + ' · Teclas: 1, 2, 3';
+    list.innerHTML = R.pick.map((id, idx) => {
+      const u = (T.INFINITE_UPGRADES || []).find(x => x.id === id);
+      if (!u) return '';
+      const lv = R.upgrades[id] || 0;
+      const key = idx + 1;
+      return '<button class="rogue-choice" data-rid="' + T.esc(u.id) + '">' +
+        '<span class="rkey" aria-hidden="true">' + key + '</span>' +
+        '<span class="ricon">' + u.icon + '</span>' +
+        '<span class="rname">' + T.esc(u.n) + '</span>' +
+        '<span class="rdesc">' + T.esc(u.desc) + '</span>' +
+        '<span class="rlvl">' + (lv > 0 ? 'Nv. ' + lv + ' → ' + (lv + 1) : 'Novo') + '</span>' +
+        '</button>';
+    }).join('');
+    wrap.classList.remove('off');
+  };
+  T.hideRoguePick = () => { const w = T.$('#roguepick'); if (w) w.classList.add('off'); };
+  const rogueChoices = T.$('#roguechoices');
+  if (rogueChoices) rogueChoices.addEventListener('click', e => {
+    const btn = e.target.closest('[data-rid]');
+    if (btn) T.chooseRogueUpgrade(btn.getAttribute('data-rid'));
+  });
+
+  T.chooseRogueUpgrade = id => {
+    const G = T.G, R = G && G.rogue;
+    if (!G || !R || !R.pick || R.pick.indexOf(id) < 0) return;
+    const up = (T.INFINITE_UPGRADES || []).find(u => u.id === id);
+    if (!up) return;
+    R.upgrades[id] = (R.upgrades[id] || 0) + 1;
+    if (up.apply) up.apply(R.mods);
+    R.picks = Math.max(0, (R.picks || 1) - 1);
+    R.pick = null;
+    G.us.filter(u => u.alive && u.team === 0).forEach(u => applyRogueUpgradeToUnit(u, id));
+    T.logEvent('✨ Melhoria: ' + up.icon + ' ' + up.n, 'buff', 0);
+    T.toast(up.icon + ' ' + up.n, 'ok', 1800);
+    if (T.hideRoguePick) T.hideRoguePick();
+    if (R.picks > 0) openRoguePick();
+    else { G.phase = 'fight'; G.last = performance.now(); }
+    if (T.updateHud) T.updateHud();
+  };
+
+  function spawnInfinite(forceBoss) {
+    const G = T.G, R = G && G.rogue;
+    if (!G || G.mode !== 'infinito' || !R) return null;
+    const cfg = T.INFINITE || {};
+    const foes = G.us.filter(u => u.alive && u.team !== 0).length;
+    if (foes >= (cfg.maxFoes || 12)) return null;
+
+    const bossTime = !R.bossAlive && G.T >= (R.nextBossAt || cfg.bossEvery || 75);
+    const boss = !!forceBoss || bossTime;
+    let c, label, isChampionBoss = false;
+    if (boss) {
+      R.bossAlive = true;
+      R.nextBossAt = G.T + (cfg.bossEvery || 75);
+      const roster = (T.RO || []).filter(x => !T.isCreature(x) && !T.isBoss(x));
+      const pool = R.bossPool && R.bossPool.length ? R.bossPool : roster;
+      c = T.clone(T.choose(pool.length ? pool : roster));
+      c.kind = 'campeao';
+      c.up = T.rollUp(c);
+      c.lvl = T.lvlOf(c);
+      c.xp = 0;
+      c = T.san(T.norm(c)) || c;
+      label = 'mini chefe';
+      isChampionBoss = true;
+    } else {
+      const roll = Math.random();
+      const kind = roll < 0.5 ? 'zumbi' : roll < 0.8 ? 'criatura' : 'demonio';
+      c = survivorChamp(kind);
+      // ocasionalmente puxa campeão comum do pool derrotado
+      if (R.bossPool && R.bossPool.length && Math.random() < Math.min(0.35, 0.05 + G.T / 600)) {
+        const bc = T.clone(T.choose(R.bossPool));
+        bc.kind = 'campeao'; bc.up = T.rollUp(bc); bc.lvl = T.lvlOf(bc); bc.xp = 0;
+        c = T.san(T.norm(bc)) || c;
+        label = 'campeão';
+      } else {
+        label = kind;
+      }
+    }
+    if (!c) return null;
+    const u = T.mk(c, 1, G.aiLevel);
+    const sc = infiniteScale(G.T);
+    const baseHp = boss ? (cfg.bossHp || 2.8) : (cfg.baseHp || 0.45);
+    const baseAtk = boss ? (cfg.bossAtk || 1.6) : (cfg.baseAtk || 0.45);
+    u.hpM *= baseHp * sc;
+    u.hp = u.hpM;
+    u.atk *= baseAtk * sc;
+    u._infBoss = boss;
+    u._infChamp = isChampionBoss || c.kind === 'campeao';
+    u._infName = c.n;
+    const p = edgeSpot(1);
+    u.x = p.x; u.y = p.y; u.id = G.us.length;
+    G.us.push(u);
+    G.spawned = (G.spawned || 0) + 1;
+    T.fx(u.x, u.y - 24, boss ? 'CHEFE!' : 'novo inimigo', boss ? '#fbbf24' : '#c4b5fd');
+    T.callout(u, boss ? '👑 chefe' : '⚡ inimigo', boss ? 'warn' : 'info');
+    T.logEvent((boss ? '👑 Mini chefe: ' : '⚡ Inimigo: ') + c.n, boss ? 'warn' : 'info', 1);
+    if (T.buildHud) T.buildHud();
+    return u;
+  }
+
+  function tickBoss(u, G, dt) {
+    if (!u || !u.alive || !u.isBoss) return;
+    const BC = T.BOSS || {};
+    if (!u.bossMoved) {
+      const lost = 1 - (u.hp / Math.max(1, u.hpM));
+      if (G.T >= (u.bossMoveDelay || BC.moveDelay || 20) || lost >= (BC.moveHpPct || 0.20)) {
+        u.bossMoved = true;
+        T.callout(u, '👑 O chefe avançou!', 'warn');
+        T.fx(u.x, u.y - 30, '👑', '#fbbf24');
+        T.fx(u.x, u.y, '', '#fbbf24', 'ring');
+        T.logEvent('👑 ' + u.c.n + ' começou a se mover!', 'warn', u.team);
+      }
+    }
+    const lost = 1 - (u.hp / Math.max(1, u.hpM));
+    const startSkills = BC.startSkills || 2;
+    const maxSkills = Math.min((u.ss || []).length, BC.maxSkills || 8);
+    const maxUnlocks = Math.max(0, maxSkills - startSkills);
+    const stepPct = maxUnlocks > 0 ? 0.8 / maxUnlocks : (BC.powerStepPct || 0.20);
+    const steps = Math.max(0, Math.min(maxUnlocks, Math.floor(lost / stepPct)));
+    while ((u.bossPowerSteps || 0) < steps) {
+      u.bossPowerSteps = (u.bossPowerSteps || 0) + 1;
+      u.atk *= 1 + (BC.powerAtk || 0.06);
+      u.spd = (u.spd || 1) * (1 + (BC.powerSpd || 0.04));
+      T.fx(u.x, u.y, '', '#f87171', 'ring');
+      if ((u.bossSkillsUnlocked || startSkills) < maxSkills) {
+        u.bossSkillsUnlocked = (u.bossSkillsUnlocked || startSkills) + 1;
+        const sk = u.ss[u.bossSkillsUnlocked - 1];
+        T.callout(u, '✨ nova habilidade: ' + (sk ? sk.n : 'habilidade'), 'buff');
+        T.logEvent('👑 ' + u.c.n + ' desbloqueou: ' + (sk ? sk.n : 'habilidade'), 'warn', u.team);
+      } else {
+        T.callout(u, '💢 chefe mais forte!', 'buff');
+        T.logEvent('👑 ' + u.c.n + ' ficou mais forte!', 'warn', u.team);
+      }
+      T.fx(u.x, u.y - 28, '💢 chefe mais forte!', '#f87171');
+    }
+  }
+
+  function spawnCalamityCurse() {
+    const G = T.G;
+    const R = G && G.rogue;
+    if (!G || !R) return;
+    if (!R.pending) R.pending = [];
+    R.curseLevel = (R.curseLevel || 0) + 1;
+    const lvl = R.curseLevel;
+    const roll = Math.random();
+    const r = G.R * 0.82;
+    const pickPos = (pad) => clampInside((Math.random() * 2 - 1) * r, (Math.random() * 2 - 1) * r, G, pad || 24);
+
+    if (roll < 0.28) {
+      // Meteoro: aviso, depois impacto + fogo.
+      const count = 1 + Math.min(3, Math.floor(lvl / 3));
+      for (let i = 0; i < count; i++) {
+        const p = pickPos(30);
+        R.pending.push({ type: 'meteor', x: p.x, y: p.y, t: 1.25 + Math.random() * 0.45, r: 34 + Math.random() * 12, dmg: 18 + lvl * 4 });
+        T.fx(p.x, p.y - 20, '☄️ meteoro!', '#fb923c');
+      }
+      T.banner('☄️ Meteoros caindo!', 'warn');
+    } else if (roll < 0.48) {
+      // Cometa: mais rápido, empurra e deixa fogo.
+      const p = pickPos(28);
+      R.pending.push({ type: 'comet', x: p.x, y: p.y, t: 0.8 + Math.random() * 0.3, r: 28 + Math.random() * 8, dmg: 14 + lvl * 3 });
+      T.fx(p.x, p.y - 20, '☄️ cometa!', '#f97316');
+      T.banner('☄️ Cometa vindo!', 'warn');
+    } else if (roll < 0.72) {
+      // Fogo no chão.
+      const count = 1 + Math.min(2, Math.floor(lvl / 4));
+      for (let i = 0; i < count; i++) {
+        const p = pickPos(26);
+        G.haz.push({ uid: ++hazUid, x: p.x, y: p.y, r: 30 + Math.random() * 16, type: 'burn', born: G.T, life: 8 + Math.random() * 4, made: true });
+        T.fx(p.x, p.y - 10, '🔥 fogo!', '#f97316');
+      }
+      T.banner('🔥 O chão está pegando fogo!', 'warn');
+    } else {
+      // Veneno no chão.
+      const count = 1 + Math.min(2, Math.floor(lvl / 4));
+      for (let i = 0; i < count; i++) {
+        const p = pickPos(26);
+        G.haz.push({ uid: ++hazUid, x: p.x, y: p.y, r: 32 + Math.random() * 18, type: 'poison', born: G.T, life: 9 + Math.random() * 4, made: true });
+        T.fx(p.x, p.y - 10, '☠️ veneno!', '#a3e635');
+      }
+      T.banner('☠️ Veneno se espalhou!', 'warn');
+    }
+  }
+
+  function processCalamityCurses(dt) {
+    const G = T.G;
+    const R = G && G.rogue;
+    if (!G || !R || G.over) return;
+    if (!R.pending) R.pending = [];
+    if (G.T >= (R.nextCurseAt || 90)) {
+      spawnCalamityCurse();
+      const lvl = R.curseLevel || 1;
+      R.nextCurseAt = G.T + Math.max(4.5, 11 - lvl * 0.45);
+    }
+    if (!R.pending || !R.pending.length) return;
+    const alive = G.us.filter(u => u.alive);
+    for (let i = R.pending.length - 1; i >= 0; i--) {
+      const e = R.pending[i];
+      e.t -= dt;
+      if (e.t > 0) {
+        // telegraph discreto
+        if (e.t < 0.35 && !e.warned) { e.warned = true; T.fx(e.x, e.y - 16, '⚠️', '#fbbf24'); }
+        continue;
+      }
+      R.pending.splice(i, 1);
+      const radius = e.r || 32;
+      alive.forEach(u => {
+        if (!u.alive) return;
+        const d = Math.hypot(u.x - e.x, u.y - e.y);
+        if (d > radius) return;
+        const mult = 1 - (d / radius) * 0.35;
+        T.damage(u, (e.dmg || 20) * mult, e.type === 'comet' ? 'foi atingido por um cometa' : 'foi atingido por um meteoro');
+        const dx = u.x - e.x, dy = u.y - e.y;
+        const dd = Math.hypot(dx, dy) || 1;
+        u.kx += dx / dd * T.BAL.pushBase * 0.6;
+        u.ky += dy / dd * T.BAL.pushBase * 0.6;
+        u.pushT = Math.max(u.pushT || 0, G.T + 0.18);
+      });
+      G.haz.push({ uid: ++hazUid, x: e.x, y: e.y, r: Math.max(24, radius - 4), type: 'burn', born: G.T, life: e.type === 'comet' ? 5 : 7, made: true });
+      T.fx(e.x, e.y - 12, e.type === 'comet' ? '💥 cometa' : '💥 impacto', '#fb923c');
+    }
+  }
+
   function processSpawns() {
     const G = T.G;
     if (!G) return;
@@ -1621,18 +1977,29 @@
       for (let i = G.spawnQ.length - 1; i >= 0; i--) {
         if (G.T >= G.spawnQ[i]) {
           G.spawnQ.splice(i, 1);
-          spawnSurvivor();
+          if (G.mode === 'sobrevivencia') spawnSurvivor();
+          else if ((G.mode === 'infinito' || G.histMode === 'infinito')) spawnInfinite();
         }
       }
     }
-    if (G.mode !== 'sobrevivencia') return;
-
-    if (G.T >= (G.nextSpawnAt || 0)) {
-      spawnSurvivor();
-      const jitter = 1 + (Math.random() * 2 - 1) * T.SURVIVAL.jitter;
-      G.nextSpawnAt = G.T + Math.max(0.4, T.survivalInterval(G.T) * jitter);
+    if (G.mode === 'sobrevivencia') {
+      if (G.T >= (G.nextSpawnAt || 0)) {
+        spawnSurvivor();
+        const jitter = 1 + (Math.random() * 2 - 1) * T.SURVIVAL.jitter;
+        G.nextSpawnAt = G.T + Math.max(0.4, T.survivalInterval(G.T) * jitter);
+      }
+      G.wave = 1 + Math.floor(G.T / 20);
+      return;
     }
-    G.wave = 1 + Math.floor(G.T / 20);
+    if ((G.mode === 'infinito' || G.histMode === 'infinito')) {
+      if (G.T >= (G.nextSpawnAt || 0)) {
+        spawnInfinite();
+        const cfg = T.INFINITE || {};
+        const jitter = 1 + (Math.random() * 2 - 1) * (cfg.jitter || 0.3);
+        G.nextSpawnAt = G.T + Math.max(0.5, infiniteInterval(G.T) * jitter);
+      }
+      G.wave = (G.rogue && G.rogue.level) || 1;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1657,21 +2024,65 @@
     G.T += dt;
     if (G.history && G.mode === 'sobrevivencia' && G.histAcc) G.histAcc.seconds += dt;
 
-    // Fechamento da arena (modos com colapso). Sobrevivência nunca encolhe:
-    // o desafio vem do tempo e dos inimigos, não do espaço.
-    if (G.mode === 'sobrevivencia') {
+    // Fechamento da arena (modos com colapso). Sobrevivência e Roguelike
+    // Sobrevivência e Calamidade não encolhem: o desafio vem do tempo e dos inimigos, não do espaço.
+    if (G.mode === 'sobrevivencia' || G.rogue) {
       G.R = G.R0;
     } else {
-      G.R = Math.max(T.BAL.minRadius, G.R0 - T.BAL.shrinkRate * Math.max(0, G.T - G.shrinkStart));
-      if (!G.shrinkAnnounced && G.T >= G.shrinkStart) {
-        G.shrinkAnnounced = true;
-        T.logEvent('⚠️ A arena começou a fechar!', 'warn');
-        T.banner('⚠️ A arena está fechando!', 'warn');
-      }
-      if (!G.collapseAnnounced && G.R <= T.BAL.minRadius + 0.5) {
-        G.collapseAnnounced = true;
-        T.logEvent('☠️ Colapso! Todos perdem vida.', 'warn');
-        T.banner('☠️ Colapso!', 'warn');
+      const minR = T.BAL.minRadius;
+      const phase = G.arenaPhase || 'wait';
+      if (phase === 'wait') {
+        G.R = G.R0;
+        if (G.T >= G.shrinkStart) {
+          G.arenaPhase = 'shrink';
+          G.arenaCycle = (G.arenaCycle || 0) + 1;
+          G.arenaWallDps = (T.BAL.collapseDps || 10) * G.arenaCycle;
+          T.logEvent('⚠️ A arena começou a fechar!', 'warn');
+          T.banner('⚠️ A arena está fechando!', 'warn');
+        }
+      } else if (phase === 'shrink') {
+        G.R = Math.max(minR, G.R - T.BAL.shrinkRate * dt);
+        if (G.R <= minR + 0.5) {
+          G.R = minR;
+          G.arenaPhase = 'closed';
+          G.arenaClosedAt = G.T;
+          T.logEvent('☠️ Arena fechou! Reabrindo em ' + (T.BAL.reopenDelay || 10) + 's.', 'warn');
+          T.banner('☠️ Arena fechada!', 'warn');
+        }
+      } else if (phase === 'closed') {
+        G.R = minR;
+        if (G.T - (G.arenaClosedAt || 0) >= (T.BAL.reopenDelay || 10)) {
+          G.arenaPhase = 'open';
+          T.logEvent('🔓 A arena está reabrindo!', 'info');
+          T.banner('🔓 Arena reabrindo!', 'info');
+        }
+      } else if (phase === 'open') {
+        G.R = Math.min(G.R0, G.R + (T.BAL.reopenRate || 1.8) * dt);
+        if (G.R >= G.R0 - 0.5) {
+          G.R = G.R0;
+          G.arenaPhase = 'wait';
+          G.shrinkStart = G.T + (T.BAL.shrinkStart || 20);
+          // Ao abrir ao máximo (não na geração inicial), surgem efeitos aleatórios, mais a cada vez.
+          const count = Math.min(18, 2 + (G.arenaCycle || 1) * 2);
+          const types = ['burn', 'slow', 'shock', 'gust', 'spike', 'curse', 'poison', 'mire', 'siphon', 'vortex'];
+          for (let i = 0; i < count; i++) {
+            const type = types[Math.floor(Math.random() * types.length)];
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.random() * G.R0 * 0.75;
+            G.haz.push({
+              uid: ++hazUid,
+              x: Math.cos(a) * r,
+              y: Math.sin(a) * r,
+              r: 26 + Math.random() * 22,
+              type,
+              born: G.T,
+              life: 14 + Math.random() * 10,
+              made: true
+            });
+          }
+          T.logEvent('✨ A arena abriu com ' + count + ' efeitos aleatórios!', 'info');
+          T.banner('✨ Efeitos na arena!', 'info');
+        }
       }
     }
 
@@ -1700,6 +2111,7 @@
     // Posição antes da IA e da física: o facing final usa o deslocamento real
     // (IA + empurrão + separação + clamp), não a intenção de movimento.
     alive.forEach(u => { u._px = u.x; u._py = u.y; });
+    alive.forEach(u => { if (u.alive && u.isBoss) tickBoss(u, G, dt); });
     alive.forEach(u => { if (u.alive) ai(u, dt, enemiesFor[u.team], byTeam[u.team]); });
     alive.forEach(u => { if (u.alive) tickStatus(u, dt); });
 
@@ -1712,7 +2124,7 @@
     G.boxes = (G.boxes || []).filter(b => {
       b.t -= dt;
       if (b.t <= 0) return false;
-      const who = G.us.find(u => u.alive && T.dist(u, b) < 18);
+      const who = G.us.find(u => u.alive && !u.isBoss && !u._infBoss && (!G.rogue || u.team === 0) && T.dist(u, b) < 18);
       if (who) {
         collectBox(who, b);
         return false;
@@ -1729,14 +2141,16 @@
         G.hazT = 6 + Math.random() * 4;
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() * G.R * 0.7;
-        G.haz.push({
+        const nh = {
           x: Math.cos(a) * r,
           y: Math.sin(a) * r,
           r: 26 + Math.random() * 20,
           type: G.arena.hazard,
           born: G.T,
           life: 16 + Math.random() * 8
-        });
+        };
+        G.haz.push(nh);
+        T.fx(nh.x, nh.y, '⚠️ perigo', '#fbbf24');
         const auto = G.haz.filter(h => !h.made);
         if (auto.length > 9) G.haz.splice(G.haz.indexOf(auto[0]), 1);
       }
@@ -1806,8 +2220,9 @@
       alive.forEach(v => {
         if (v === u || !v.alive) return;
         const d = T.dist(u, v);
-        if (d < 22) {
-          const push = (22 - d) * separation;
+        const minD = (u.unitR || 22) + (v.unitR || 22) - 22;
+        if (d < minD && d > 0.001) {
+          const push = (minD - d) * separation;
           u.x += (u.x - v.x) / d * push;
           u.y += (u.y - v.y) / d * push;
         }
@@ -1848,10 +2263,14 @@
       }
     });
 
-    if (G.R <= T.BAL.minRadius + 0.5) {
+    if (G.arenaPhase === 'shrink') {
+      const wallDps = G.arenaWallDps || T.BAL.collapseDps || 10;
       alive.forEach(u => {
         if (!u.alive) return;
-        T.damage(u, T.BAL.collapseDps * dt, 'não resistiu ao colapso');
+        const r = Math.hypot(u.x, u.y);
+        if (r > G.R - 28) {
+          T.damage(u, wallDps * dt, 'foi esmagado pela parede da arena');
+        }
       });
     }
 
@@ -1890,12 +2309,16 @@
     tickFx(dt);
     T.fixLeader();
     processSpawns();
+    if (G.rogue) processCalamityCurses(dt);
 
     const localTeam = G.pvp ? G.pvpTeam : 0;
-    if (G.mode === 'sobrevivencia') {
+    if (G.mode === 'sobrevivencia' || (G.mode === 'infinito' || G.histMode === 'infinito')) {
       const mineAlive = G.us.some(u => u.alive && u.team === localTeam);
       if (!mineAlive) {
-        endBattle('☠️ Você caiu na onda ' + (G.wave || 1), false, -1);
+        const msg = (G.mode === 'infinito' || G.histMode === 'infinito')
+          ? '☠️ Você caiu na Calamidade · nível ' + ((G.rogue && G.rogue.level) || 1)
+          : '☠️ Você caiu na onda ' + (G.wave || 1);
+        endBattle(msg, false, -1);
       }
       return;
     }
@@ -1986,6 +2409,7 @@
     if (T.resumeBattle) T.resumeBattle();
     T.stopLoop();
     T.paused = false;
+    if (T.hideRoguePick) T.hideRoguePick();
     if (T.audio && T.audio.setPaused) T.audio.setPaused(false);
     const run = (opts && opts.run) || { round: 1, wins: 0 };
     const round = Math.max(1, (opts && opts.round) | 0 || run.round || 1);
@@ -1995,25 +2419,25 @@
     // somando dois campeões por equipe.
     const perTeam = coop ? 2 : 3;
     const pvpLineups = pvp ? opts.lineups.map(list =>
-      (list || []).map(c => T.san(T.norm(T.clone(c)))).filter(c => !T.isCreature(c)).slice(0, perTeam)) : null;
+      (list || []).map(c => T.san(T.norm(T.clone(c)))).filter(c => !T.isCreature(c) && !T.isBoss(c)).slice(0, perTeam)) : null;
     // Dentro da história T.mode continua 'historia'; o combate usa o modo real
     // para reaproveitar spawns, colapso e contagem de rodadas.
     const history = !pvp && (!!(opts && opts.history) || T.mode === 'historia');
     const requestedHist = (opts && opts.histMode) || (T.hist && T.hist.mode) || 'aventura';
     const histMode = history
-      ? (Object.hasOwn({ aventura: 1, infinito: 1, sobrevivencia: 1 }, requestedHist) ? requestedHist : 'aventura')
+      ? (Object.hasOwn({ aventura: 1, chefe: 1, infinito: 1, sobrevivencia: 1 }, requestedHist) ? requestedHist : 'aventura')
       : '';
     const mode = pvp ? 'classico'
-      : history ? (histMode === 'aventura' ? 'historia' : histMode)
+      : history ? ((histMode === 'aventura' || histMode === 'chefe') ? 'historia' : histMode)
         : (Object.hasOwn(T.MODES, T.mode) ? T.mode : 'classico');
     const stage = history && histMode === 'aventura'
       ? (opts && opts.stage) || T.hist.stage : 0;
 
-    const playable = T.RO.filter(c => !T.isCreature(c));
+    const playable = T.RO.filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
     let picks = pvp ? pvpLineups[0].slice()
-      : T.pickNames.map(n => T.byName(n)).filter(Boolean).filter(c => !T.isCreature(c));
+      : T.pickNames.map(n => T.byName(n)).filter(Boolean).filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
     if (history) {
-      picks = picks.filter(c => T.hist.owned[c.n]);
+      picks = picks.filter(c => T.hist.owned[c.n] && T.canUseChamp(c));
       if (!picks.length) picks = playable.filter(c => T.hist.owned[c.n]).slice(0, 3);
     }
     if (!picks.length) picks = playable.slice(0, 3);
@@ -2024,7 +2448,7 @@
       return;
     }
 
-    const roster = (T.RO || []).filter(c => !T.isCreature(c));
+    const roster = (T.RO || []).filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
     // Inimigos "gerados" sempre recebem uma distribuição própria de atributos,
     // com altos e baixos, sem mexer na build que o jogador montou.
     const makeFoe = () => {
@@ -2032,45 +2456,87 @@
       c.up = T.rollUp(c);
       return c;
     };
+    const advCycle = history && histMode === 'aventura' ? (((Math.max(1, stage) - 1) % 10) + 1) : 0;
+    const advTier = history && histMode === 'aventura' ? Math.floor((Math.max(1, stage) - 1) / 10) : 0;
+    const advBossStage = history && histMode === 'aventura' && advCycle === 10;
+    const bossFight = !!(opts && opts.bossFight);
+    const bossName = String((opts && opts.bossName) || T.hist.bossSel || '');
+    const bossRoster = (T.RO || []).filter(T.isBoss);
+    const chosenBoss = bossFight ? (bossRoster.find(c => c.n === bossName) || bossRoster[0] || null) : null;
+
     const nT = pvp ? 2
-      : history && histMode === 'aventura' ? Math.min(4, 2 + Math.floor((stage - 1) / 5))
-        : mode === 'sobrevivencia' ? 2 : T.nT;
+      : (history && histMode === 'aventura') ? (advBossStage ? 2 : Math.min(4, 2 + Math.floor((advCycle - 1) / 4)))
+        : (mode === 'sobrevivencia' || mode === 'infinito' || histMode === 'infinito') ? 2
+        : (opts && opts.bossFight) ? 2 : T.nT;
     const arena = pvp && opts.arenaId && T.ARENAS.some(a => a.id === opts.arenaId)
       ? T.ARENAS.find(a => a.id === opts.arenaId) : pickArena();
     const us = [];
     const HR = T.HIST_REWARD || {};
+    const advScaleBase = 1 + advTier * 0.18;
     const scale = pvp ? 1
-      : history && histMode === 'aventura' ? Math.min(3.2, 1 + 0.09 * (stage - 1))
-        : mode === 'infinito'
-          ? (history
-            ? Math.min((HR.infinito || {}).scaleMax || 3, 1 + (HR.infinito || {}).scaleBase * (round - 1))
-            : Math.min(2.2, 1 + 0.06 * (round - 1)))
-          : 1;
+      : (history && histMode === 'aventura') ? Math.min(4.5, advScaleBase + 0.07 * (advCycle - 1))
+        : 1;
     const battleAI = pvp ? 'normal'
-      : history && histMode === 'aventura'
-        ? (stage >= 12 ? 'brutal' : stage >= 7 ? 'dificil' : stage >= 3 ? 'normal' : 'facil')
+      : (history && histMode === 'aventura')
+        ? (advCycle >= 10 ? 'brutal' : advCycle >= 8 ? 'dificil' : advCycle >= 5 ? 'normal' : (advTier > 0 ? 'normal' : 'facil'))
+        : (mode === 'infinito' || histMode === 'infinito') ? 'normal'
         : T.aiLevel;
 
     for (let team = 0; team < nT; team++) {
-      const histExtra = !pvp && history
-        ? (histMode === 'aventura' ? (stage >= 12 ? 2 : stage >= 7 ? 1 : 0)
-          : histMode === 'infinito' ? Math.min(2, Math.floor((round - 1) / 3))
-            : 0)
-        : 0;
+      const histExtra = !pvp && history && histMode === 'aventura' && !advBossStage
+        ? (advCycle >= 9 ? 3 : advCycle >= 7 ? 2 : advCycle >= 4 ? 1 : 0) : 0;
       const enemyCount = Math.max(1, picks.length + (team === 0 ? 0 : histExtra));
       const champs = pvp ? pvpLineups[team]
         : team === 0 ? picks
-          : Array.from({ length: enemyCount }, (_, i) =>
-            mode === 'sobrevivencia'
-              ? survivorChamp(i % 3 === 0 ? 'demonio' : i % 3 === 1 ? 'criatura' : 'zumbi')
-              : makeFoe());
+          : (opts && opts.bossFight) ? (chosenBoss ? [T.clone(chosenBoss)] : [])
+          : advBossStage ? (() => {
+              const mb = makeFoe();
+              mb._miniBoss = true;
+              return [mb, ...Array.from({ length: Math.max(1, Math.min(3, 1 + Math.floor(advCycle / 4))) }, () => makeFoe())];
+            })()
+          : mode === 'sobrevivencia'
+            ? Array.from({ length: enemyCount }, (_, i) =>
+              survivorChamp(i % 3 === 0 ? 'demonio' : i % 3 === 1 ? 'criatura' : 'zumbi'))
+            : (mode === 'infinito' || histMode === 'infinito')
+              ? Array.from({ length: 2 }, (_, i) => survivorChamp(i === 0 ? 'zumbi' : 'criatura'))
+              : Array.from({ length: enemyCount }, () => makeFoe());
       champs.forEach(raw => {
         const c = (history && team === 0 && T.histBuild) ? T.histBuild(raw) : raw;
         const u = T.mk(c, team, battleAI, pvp ? { neutral: true } : null);
-        if (team !== 0 && scale !== 1) {
+        if (team !== 0 && (mode === 'infinito' || histMode === 'infinito')) {
+          const cfg = T.INFINITE || {};
+          u.hpM *= (cfg.baseHp || 0.45);
+          u.hp = u.hpM;
+          u.atk *= (cfg.baseAtk || 0.45);
+        } else if (team !== 0 && scale !== 1) {
           u.hpM *= scale;
           u.hp = u.hpM;
           u.atk *= scale;
+        }
+        if (team !== 0 && T.isBoss(c)) {
+          const BC = T.BOSS || {};
+          const evo = Math.max(0, Math.min(20, (T.histBossRec ? T.histBossRec(c.n).evo : 0) | 0));
+          const solo = !!(opts && opts.bossFight);
+          const advBoss = !solo && advBossStage;
+          const power = 1 + evo * (BC.atkPerEvo || 0.03);
+          const hpBase = (BC.baseHp || 1000) + evo * (BC.hpPerEvo || 120);
+          const hpMult = solo ? 1 : (advBoss ? 0.55 : 0.7);
+          const atkMult = solo ? 1 : (advBoss ? 0.6 : 0.75);
+          u.isBoss = true;
+          u.bossEvo = evo;
+          u.bossSolo = solo;
+          u.bossScale = solo ? 2.4 : 2.1;
+          u.unitR = solo ? 48 : 42;
+          u.hpM = Math.round(hpBase * hpMult);
+          u.hp = u.hpM;
+          u.atk = Math.max(1, u.atk * power * atkMult);
+          u.spd = (u.spd || 1) * (1 + evo * (BC.spdPerEvo || 0.01)) * (solo ? 1 : 0.95);
+          u.bossMoveDelay = BC.moveDelay || 20;
+          u.bossMoved = false;
+          u.bossPowerSteps = 0;
+          u.bossSkillsUnlocked = Math.min((u.ss || []).length, BC.startSkills || 2);
+          u.bossMaxSkills = (u.ss || []).length;
+          u.nerf = { pct: 0, mult: { hp: 1, atk: 1, spd: 1, dod: 1, crit: 1, obe: 1 }, label: '' };
         }
         us.push(u);
       });
@@ -2103,6 +2569,26 @@
       kills: 0,
       nextSpawnAt: 0,
       nextChampAt: 0,
+      rogue: (mode === 'infinito' || histMode === 'infinito') ? {
+        xp: 0,
+        level: 1,
+        xpNeed: (T.INFINITE || {}).xpBase || 45,
+        energy: 0,
+        picks: 0,
+        upgrades: {},
+        mods: { atk: 0, hp: 0, spd: 0, crit: 0, dod: 0, cdr: 0, vamp: 0, shieldKill: 0, energy: 0, regen: 0, area: 0, thorns: 0, healPct: 0 },
+        bossPool: [],
+        bossKills: 0,
+        nextBossAt: (T.INFINITE || {}).bossEvery || 75,
+        bossAlive: false,
+        pick: null,
+        nextCurseAt: 90,
+        curseLevel: 0,
+        pending: []
+      } : null,
+      bossFight: !!bossFight,
+      bossName: chosenBoss ? chosenBoss.n : '',
+      advBossStage: !!advBossStage,
       fx: [],
       pr: [],
       ledger: {},
@@ -2126,10 +2612,15 @@
       shrinkStart: T.BAL.shrinkStart,
       shrinkAnnounced: false,
       collapseAnnounced: false,
+      arenaPhase: 'wait',
+      arenaCycle: 0,
+      arenaClosedAt: 0,
+      arenaWallDps: T.BAL.collapseDps || 10,
       banner: null
     };
 
     G.R0 = T.arenaRadius(us.length);
+    if (G.rogue) G.R0 = Math.round(G.R0 * 1.5);
     G.R = G.R0;
     T.R0 = G.R0;
 
@@ -2144,6 +2635,7 @@
         u.face = u.x <= 0 ? 1 : -1;
       });
     }
+    us.forEach(u => { if (u.isBoss && u.team !== 0) { u.x = 0; u.y = 0; u.face = 1; u.bossHome = { x: 0, y: 0 }; } });
     us.forEach((u, i) => { u.id = i; });
 
     // Perigos iniciais da arena temática.
@@ -2190,7 +2682,9 @@
     const auto = mode === 'infinito' && round > 1;
     const histLabel = history
       ? (histMode === 'aventura' ? 'História · estágio ' + stage
-        : 'História · ' + (histMode === 'infinito' ? 'Infinito' : 'Sobrevivência'))
+        : histMode === 'chefe' ? 'História · Batalha de Chefe' + (G.bossName ? ' · ' + G.bossName : '')
+        : histMode === 'infinito' ? 'História · Calamidade'
+        : 'História · Sobrevivência')
       : 'Batalha';
     T.banner((pvp ? '⚔️ PvP · ' + G.pvpRival : histLabel) + ' · ' + arena.n + (round > 1 ? ' · Rodada ' + round : ''), 'info');
     T.logEvent('⚔️ ' + (pvp ? 'PvP contra ' + G.pvpRival : histLabel +
@@ -2243,6 +2737,7 @@
     G.over = txt;
     G.overAt = G.T;
     G.overMs = performance.now();
+    if (T.hideRoguePick) T.hideRoguePick();
     // No PvP o resultado é da equipe do assento local, não sempre do time 0.
     const decided = Number.isInteger(winner) && winner >= 0;
     G.winner = decided ? winner : -1;
@@ -2256,7 +2751,7 @@
     }
 
     let histReward = null;
-    if (G.mode === 'infinito' && won) {
+    if ((G.mode === 'infinito' || G.histMode === 'infinito') && won && !G.rogue) {
       const wins = (G.run.wins || 0) + 1;
       G.nextRound = G.round + 1;
       G.nextRun = { round: G.nextRound, wins };
@@ -2274,12 +2769,33 @@
           histReward = grantHistReward(coins, xp, 'aventura');
           T.hist.wins += 1;
           T.hist.stage += 1;
+          if (G.bossName && T.histBossRec) {
+            const rec = T.histBossRec(G.bossName);
+            rec.wins = (rec.wins || 0) + 1;
+            rec.evo = Math.min((T.BOSS || {}).maxEvo || 20, (rec.evo || 0) + 1);
+          }
           T.saveHist();
           G.nextRound = G.stage;
-          T.banner('🏆 Estágio ' + (G.stage - 1) + ' vencido!', 'win');
-          T.toast('🪙 +' + coins + ' · +' + xp + ' XP para o time!', 'ok', 3200);
+          T.banner(G.advBossStage ? '👑 Chefe derrotado!' : '🏆 Estágio ' + (G.stage - 1) + ' vencido!', 'win');
+          T.toast('🪙 +' + coins + ' · +' + xp + ' XP para o time!' + (G.advBossStage ? ' Chefe evoluiu!' : ''), 'ok', 3200);
         } else {
           T.toast('Derrota no estágio ' + G.stage + '. Tente de novo!', 'warn', 3000);
+        }
+      } else if (G.histMode === 'chefe') {
+        const cfg = HR.chefe || { coinWin: 80, xpWin: 30, coinLose: 20, xpLose: 8 };
+        const coins = won ? (cfg.coinWin || 80) : (cfg.coinLose || 20);
+        const xp = won ? (cfg.xpWin || 30) : (cfg.xpLose || 8);
+        histReward = grantHistReward(coins, xp, 'chefe');
+        if (won && G.bossName && T.histBossRec) {
+          const rec = T.histBossRec(G.bossName);
+          rec.wins = (rec.wins || 0) + 1;
+          rec.evo = Math.min((T.BOSS || {}).maxEvo || 20, (rec.evo || 0) + 1);
+          T.saveHist();
+          T.banner('👑 ' + G.bossName + ' derrotado!', 'win');
+          T.toast('Chefe evoluiu para ' + rec.evo + '/20! 🪙 +' + coins + ' · +' + xp + ' XP', 'ok', 3400);
+        } else {
+          if (won) T.banner('👑 Chefe derrotado!', 'win');
+          T.toast((won ? 'Vitória!' : 'Derrota.') + ' 🪙 +' + coins + ' · +' + xp + ' XP', won ? 'ok' : 'warn', 3200);
         }
       } else if (G.histMode === 'sobrevivencia') {
         // Recompensa pequena e contínua: tempo vivo + inimigos derrubados.
@@ -2293,24 +2809,18 @@
         });
         T.toast('🧟 Sobreviveu ' + sec + 's · 🪙 +' + coins + ' · +' + xp + ' XP', 'ok', 3400);
       } else if (G.histMode === 'infinito') {
-        // Infinito rende mais e escala mais rápido: a dificuldade também sobe.
         const cfg = HR.infinito || {};
-        const wins = (G.run.wins || 0) + (won ? 1 : 0);
-        const coins = won
-          ? (cfg.coinBase || 18) + G.round * (cfg.coinRound || 10) + wins * (cfg.coinWin || 2)
-          : Math.max(0, (G.round - 1) * (cfg.lossCoinRound || 6));
-        const xp = won
-          ? (cfg.xpBase || 10) + G.round * (cfg.xpRound || 5)
-          : Math.max(0, (G.round - 1) * (cfg.lossXpRound || 3));
+        const sec = Math.floor(G.histAcc.seconds || G.T || 0);
+        const kills = G.kills || 0;
+        const R = G.rogue || {};
+        const lvl = R.level || 1;
+        const bosses = R.bossKills || 0;
+        const coins = Math.floor(sec / (cfg.coinSec || 10)) + kills * (cfg.coinKill || 1) + Math.max(0, lvl - 1) * (cfg.coinLevel || 6) + bosses * (cfg.coinBoss || 30);
+        const xp = Math.floor(sec / (cfg.xpSec || 12)) + kills * (cfg.xpKill || 1) + Math.max(0, lvl - 1) * (cfg.xpLevel || 4) + bosses * (cfg.xpBoss || 20);
         histReward = grantHistReward(coins, xp, 'infinito', {
-          bestRound: won ? G.round : Math.max(0, G.round - 1), bestWins: wins
+          bestRound: lvl, bestWins: bosses, bestTime: sec, bestKills: kills
         });
-        if (won) {
-          T.banner('🏆 Rodada ' + G.round + ' vencida!', 'win');
-          T.toast('🪙 +' + coins + ' · +' + xp + ' XP · vitórias: ' + wins, 'ok', 3000);
-        } else {
-          T.toast('Fim da sequência na rodada ' + G.round + '. 🪙 +' + coins + ' · +' + xp + ' XP', 'warn', 3200);
-        }
+        T.toast('♾️ Nível ' + lvl + ' · ' + sec + 's · 🪙 +' + coins + ' · +' + xp + ' XP', won ? 'ok' : 'warn', 3400);
       }
     }
 
@@ -2328,18 +2838,27 @@
             ? '<br><small>⬆️ Subiu de nível: ' + T.esc(histReward.levels.join(', ')) + '</small>' : '');
         if (G.histMode === 'aventura') {
           extra = won
-            ? '<br><small>Próximo estágio ' + T.hist.stage + '.</small>' + rewardLine
+            ? '<br><small>' + (G.advBossStage ? 'Chefe do estágio derrotado! ' : '') + 'Próximo estágio ' + T.hist.stage + '.</small>' + rewardLine
             : '<br><small>Estágio ' + G.stage + ' · o progresso foi mantido.</small>';
+        } else if (G.histMode === 'chefe') {
+          const rec = G.bossName && T.histBossRec ? T.histBossRec(G.bossName) : null;
+          extra = '<br><small>Chefe: ' + T.esc(G.bossName || 'Chefe') +
+            (rec ? ' · evolução ' + rec.evo + '/20' : '') + '.</small>' + rewardLine;
         } else if (G.histMode === 'sobrevivencia') {
           extra = '<br><small>Sobreviveu ' + Math.floor(G.histAcc.seconds || 0) + 's e derrubou ' +
             (G.kills || 0) + ' inimigo(s).</small>' + rewardLine;
         } else {
-          extra = '<br><small>' + (won ? 'Rodada ' : 'Sequência encerrada na rodada ') + G.round +
-            ' · ' + ((G.run.wins || 0) + (won ? 1 : 0)) + ' vitória(s).</small>' + rewardLine;
+          const Rg = G.rogue || {};
+          extra = G.rogue
+            ? '<br><small>Nível ' + (Rg.level || 1) + ' · ' + Math.floor(G.histAcc.seconds || G.T || 0) + 's · ' + (G.kills || 0) + ' abate(s) · ' + (Rg.bossKills || 0) + ' chefe(s).</small>' + rewardLine
+            : '<br><small>' + (won ? 'Rodada ' : 'Sequência encerrada na rodada ') + G.round +
+              ' · ' + ((G.run.wins || 0) + (won ? 1 : 0)) + ' vitória(s).</small>' + rewardLine;
         }
-      } else if (G.mode === 'infinito') {
-        const total = (G.run.wins || 0) + (won ? 1 : 0);
-        extra = '<br><small>Você chegou à rodada ' + G.round + ' com ' + total + ' vitória(s).</small>';
+      } else if ((G.mode === 'infinito' || G.histMode === 'infinito')) {
+        const Rg = G.rogue || {};
+        extra = G.rogue
+          ? '<br><small>Nível ' + (Rg.level || 1) + ' · ' + G.T.toFixed(0) + 's · ' + (G.kills || 0) + ' abate(s) · ' + (Rg.bossKills || 0) + ' chefe(s).</small>'
+          : '<br><small>Você chegou à rodada ' + G.round + ' com ' + ((G.run.wins || 0) + (won ? 1 : 0)) + ' vitória(s).</small>';
       } else if (G.mode === 'sobrevivencia') {
         extra = '<br><small>Sobreviveu ' + G.T.toFixed(0) + 's e derrubou ' + (G.kills || 0) + ' inimigo(s).</small>';
       } else {
@@ -2352,10 +2871,10 @@
     const end = T.$('#end');
     if (end) end.style.display = 'flex';
     const bnext = T.$('#bnext');
-    const showNext = (G.mode === 'infinito' || G.mode === 'historia') && won;
+    const showNext = (((G.mode === 'infinito' || G.histMode === 'infinito') && !G.rogue) || (G.mode === 'historia' && G.histMode !== 'infinito')) && won;
     if (bnext) {
       bnext.style.display = showNext ? '' : 'none';
-      bnext.textContent = G.history && G.histMode === 'aventura' ? 'Próxima luta →' : 'Próxima rodada →';
+      bnext.textContent = G.history && (G.histMode === 'aventura' || G.histMode === 'chefe') ? 'Próxima luta →' : 'Próxima rodada →';
     }
     const bhist = T.$('#bhist');
     if (bhist) bhist.style.display = G.history && !G.pvp ? '' : 'none';
@@ -2381,10 +2900,15 @@
       G.nextSpawnAt = G.T + T.SURVIVAL.spawnStart;
       G.nextChampAt = G.T + T.SURVIVAL.champFirst;
     }
+    if ((G.mode === 'infinito' || G.histMode === 'infinito') && G.rogue) {
+      const cfg = T.INFINITE || {};
+      G.nextSpawnAt = G.T + (cfg.spawnStart || 4.2);
+      G.rogue.nextBossAt = G.T + (cfg.bossEvery || 75);
+    }
     if (T.resizeCanvas) T.resizeCanvas();
     const prep = T.$('#prep');
     if (prep) prep.style.display = 'none';
-    T.banner(G.mode === 'infinito' && G.round > 1 ? '⚔️ Rodada ' + G.round + ' — Luta!' : '⚔️ Luta!', 'info');
+    T.banner((G.mode === 'infinito' || G.histMode === 'infinito') && G.round > 1 ? '⚔️ Rodada ' + G.round + ' — Luta!' : '⚔️ Luta!', 'info');
     T.logEvent('⚔️ A luta começou!', 'info', 0);
     if (T.updateHud) T.updateHud();
   };
@@ -2400,8 +2924,10 @@
       G.prepLeft -= dt;
       tickFx(dt);
       if (G.prepLeft <= 0) T.beginFight();
+    } else if (G.phase === 'rogue') {
+      tickFx(dt);
     } else if (!G.over) {
-      T.step(dt * (T.BAL.pace || 1));
+      T.step(dt * (T.BAL.pace || 1) * (T.gameSpeed || 1));
     } else {
       tickFx(dt);
     }
@@ -2428,7 +2954,10 @@
   T.backToMenu = () => {
     T.stopLoop();
     T.G = null;
+    const g = T.$('#g');
+    if (g) g.classList.remove('rogue');
     if (T.clearHitBars) T.clearHitBars();
+    if (T.hideRoguePick) T.hideRoguePick();
     const end = T.$('#end');
     if (end) end.style.display = 'none';
     const prep = T.$('#prep');
@@ -2515,6 +3044,28 @@
       u.o = { k: kind, tgt: target || null, t: G.T + (DURATION[kind] || 4) };
       T.callout(u, '✅ ' + (CMDN[kind] || kind), 'buff');
       T.logEvent('📣 ' + u.c.n + ' obedeceu: ' + label, 'order', 0);
+      return true;
+    }
+    // Desobedeceu: 50% faz uma ordem diferente, 50% ignora.
+    if (Math.random() < 0.5) {
+      const pool = ['def', 'ret', 'atk', 'fin', 'foc'].filter(k => k !== kind);
+      const alt = pool[Math.floor(Math.random() * pool.length)] || 'def';
+      let altTgt = null;
+      if (alt === 'foc') {
+        const enemies = G.us.filter(x => x.alive && x.team !== u.team);
+        altTgt = enemies.length ? enemies[Math.floor(Math.random() * enemies.length)] : null;
+        if (!altTgt) {
+          const alt2 = ['def', 'ret', 'atk', 'fin'].filter(k => k !== kind);
+          const pick = alt2[Math.floor(Math.random() * alt2.length)] || 'def';
+          u.o = { k: pick, tgt: null, t: G.T + (DURATION[pick] || 4) };
+          T.callout(u, '↪ ' + (CMDN[pick] || pick), 'warn');
+          T.logEvent('📣 ' + u.c.n + ' desobedeceu: ' + label + ' → fez ' + (CMDN[pick] || pick), 'warn', 0);
+          return true;
+        }
+      }
+      u.o = { k: alt, tgt: altTgt, t: G.T + (DURATION[alt] || 4) };
+      T.callout(u, '↪ ' + (CMDN[alt] || alt), 'warn');
+      T.logEvent('📣 ' + u.c.n + ' desobedeceu: ' + label + ' → fez ' + (CMDN[alt] || alt), 'warn', 0);
       return true;
     }
     u.o = null;

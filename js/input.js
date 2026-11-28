@@ -3,8 +3,18 @@
   'use strict';
 
   document.addEventListener('keydown', e => {
-    if (T.modalOpen() || T.isTyping() || T.paused) return;
+    if (T.isTyping()) return;
     if (!T.G || T.screen !== 'g') return;
+    // Escolhas do roguelike: teclas 1/2/3 selecionam a melhoria.
+    if (T.G.rogue && T.G.rogue.pick && !T.paused) {
+      const n = e.key === '1' ? 0 : e.key === '2' ? 1 : e.key === '3' ? 2 : -1;
+      if (n >= 0) {
+        const id = T.G.rogue.pick[n];
+        if (id) { e.preventDefault(); T.chooseRogueUpgrade(id); }
+        return;
+      }
+    }
+    if (T.modalOpen() || T.paused) return;
     const key = String(e.key || '').toLowerCase();
     const keys = T.keys || T.DEFAULT_KEYS;
     if (key === keys.prevLeader || key === keys.nextLeader) {
@@ -42,14 +52,29 @@
     else T.backToMenu();
   });
   bind('#brm', () => {
-    if (T.G && T.G.history) T.histStartBattle();
-    else T.startBattle();
+    if (T.G && T.G.history) {
+      const opts = { histMode: T.G.histMode || 'aventura' };
+      if (T.G.histMode === 'chefe' || (T.G.bossFight && T.G.histMode !== 'aventura')) {
+        opts.histMode = 'chefe';
+        opts.bossFight = true;
+        opts.bossName = T.G.bossName || (T.hist && T.hist.bossSel) || '';
+      }
+      T.histStartBattle(opts);
+    } else T.startBattle();
   });
   bind('#bteam', () => T.changeTeam());
   bind('#bnext', () => {
     if (!T.G) return;
     if (T.G.history) {
-      T.histStartBattle({ round: T.G.nextRound, run: T.G.nextRun });
+      const opts = { round: T.G.nextRound, run: T.G.nextRun, histMode: T.G.histMode || 'aventura' };
+      if (T.G.histMode === 'chefe' || (T.G.bossFight && T.G.histMode !== 'aventura')) {
+        opts.histMode = 'chefe';
+        opts.bossFight = true;
+        opts.bossName = T.G.bossName || (T.hist && T.hist.bossSel) || '';
+      } else if (T.G.histMode === 'aventura') {
+        opts.bossName = T.G.bossName || (T.hist && T.hist.bossSel) || '';
+      }
+      T.histStartBattle(opts);
       return;
     }
     if (!T.G.nextRound) return;
@@ -64,6 +89,25 @@
     if (pvp) { if (T.pvp) T.pvp.backToRoom(); else T.go('pvp'); return; }
     T.backToMenu();
   });
+
+  T.GAME_SPEEDS = [1, 2, 3, 4, 5, 10];
+  T.syncSpeedBtn = () => {
+    const b = T.$('#gspd');
+    if (!b) return;
+    const s = T.gameSpeed || 1;
+    b.textContent = '⏩ ' + s + 'x';
+    b.title = 'Velocidade do jogo: ' + s + 'x (clique para alternar)';
+    b.setAttribute('aria-label', 'Velocidade do jogo ' + s + 'x');
+  };
+  T.cycleGameSpeed = () => {
+    const speeds = T.GAME_SPEEDS;
+    const cur = T.gameSpeed || 1;
+    const i = speeds.indexOf(cur);
+    T.gameSpeed = speeds[(i + 1) % speeds.length];
+    T.syncSpeedBtn();
+    if (T.toast) T.toast('Velocidade: ' + T.gameSpeed + 'x', 'info', 900);
+  };
+  bind('#gspd', () => T.cycleGameSpeed());
 
   // Tira de inimigos: roda do mouse rola na horizontal (a barra nativa fica
   // oculta para não roubar altura da arena).
@@ -179,13 +223,40 @@
     T.toast(T.noFx ? 'Efeitos visuais desligados: só sprites.' : 'Efeitos visuais ligados.', 'info');
   });
 
-  // Mantém os botões de câmera/efeitos sempre de acordo com o estado salvo.
+  function isFs() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+  }
+  async function toggleFs() {
+    try {
+      if (isFs()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+        if (exit) await exit.call(document);
+      } else {
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (req) await req.call(el);
+      }
+    } catch (e) { /* ignore */ }
+    T.updateCamButtons();
+  }
+  bind('#bfs', toggleFs);
+  document.addEventListener('fullscreenchange', () => T.updateCamButtons());
+  document.addEventListener('webkitfullscreenchange', () => T.updateCamButtons());
+
+  // Mantém os botões de câmera/efeitos/fullscreen sempre de acordo com o estado salvo.
   T.updateCamButtons = () => {
     const fx = T.$('#bfx');
     if (fx) {
       fx.textContent = T.noFx ? '✨ Sem efeitos' : '✨ Efeitos';
       fx.setAttribute('aria-pressed', T.noFx ? 'true' : 'false');
       fx.classList.toggle('on-b', T.noFx);
+    }
+    const fs = T.$('#bfs');
+    if (fs) {
+      const on = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+      fs.textContent = on ? '⛶ Sair' : '⛶ Tela cheia';
+      fs.setAttribute('aria-pressed', on ? 'true' : 'false');
+      fs.classList.toggle('on-b', on);
     }
     const z = T.$('#zlbl');
     if (z) z.textContent = Math.round((T.zoom || 1) * 100) + '%';

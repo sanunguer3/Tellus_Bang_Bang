@@ -43,11 +43,15 @@
     // No modo história a cor é fixa: o filtro escolhido e o matiz salvo são
     // aplicados diretamente, sem sorteio a cada luta.
     const sh = c._hist
-      ? (c.shiny ? { k: c.shiny, hue: c.histHue || 0 } : null)
+      ? (c.shiny ? { k: c.shiny, hue: c.shiny === 'aleatoria' ? Math.floor(Math.random() * 360) : (c.histHue || 0) } : null)
       : (T.rollShiny ? T.rollShiny(c) : null);
+    const isBoss = T.isBoss(c);
     return {
       c,
-      kind: T.isCreature(c) ? 'criatura' : 'campeao',
+      kind: isBoss ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao',
+      isBoss,
+      bossScale: isBoss ? 2.2 : 1,
+      unitR: isBoss ? 44 : 22,
       team,
       shiny: sh ? sh.k : '',
       shinyHue: sh ? sh.hue : 0,
@@ -157,7 +161,7 @@
         ? `<span class="chip" style="color:${T.SHINY[c.shiny].col}" title="Campeão shiny">${T.SHINY[c.shiny].icon} ${T.SHINY[c.shiny].n}</span>` : '') +
       (nf.total
         ? `<span class="chip nerf" title="Nerf por atributos negativos">⚠ ${T.esc(nf.label)}</span>` : '') +
-      `<span class="chip">${T.KINDS[T.isCreature(c) ? 'criatura' : 'campeao']}</span>` +
+      `<span class="chip">${T.KINDS[T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao']}</span>` +
       `<span class="chip">${T.TE[tag]} ${T.TAGN[tag] || tag}</span></h2>` +
       `<div>${T.TN[c.t]} · ${T.FN[c.f]}</div>` +
       `<div>${T.RN[c.r]} · nível ${li.lvl}/${T.LVLMAX} · ${li.points} pts · ` +

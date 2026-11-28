@@ -69,6 +69,12 @@
       bass: [50, 50, null, 57, 46, 46, null, 53, 48, 48, null, 55, 45, 45, null, 52],
       lead: [74, null, 77, 81, null, 77, 74, null, 72, null, 76, 79, null, 76, 72, null]
     },
+    hrogue: {
+      bpm: 108, drum: 1,
+      chords: [[57, 60, 64], [55, 58, 62], [53, 57, 60], [52, 55, 59]],
+      bass: [45, 45, null, 52, 43, 43, null, 50, 41, 41, null, 48, 40, 40, null, 47],
+      lead: [69, null, 72, 76, null, 72, 69, null, 67, null, 71, 74, null, 71, 67, null]
+    },
     hloja: {
       bpm: 112, drum: 1,
       chords: [[60, 64, 67], [57, 60, 64], [65, 69, 72], [62, 65, 69]],
@@ -80,6 +86,18 @@
       chords: [[57, 60, 64], [60, 64, 67], [55, 59, 62], [59, 62, 67]],
       bass: [45, null, 45, null, 48, null, 48, null, 43, null, 43, null, 47, null, 47, null],
       lead: [69, null, 72, null, 76, null, 79, null, 76, null, 72, null, 71, null, 74, null]
+    },
+    hchefe: {
+      bpm: 116, drum: 1,
+      chords: [[45, 48, 52], [43, 47, 50], [41, 45, 48], [40, 44, 47]],
+      bass: [33, 33, 40, 33, 31, 31, 38, 31, 29, 29, 36, 29, 28, 28, 35, 28],
+      lead: [69, null, 72, 76, null, 72, 69, null, 67, null, 71, 74, null, 72, 69, null]
+    },
+    hsurv: {
+      bpm: 110, drum: 1,
+      chords: [[57, 60, 64], [55, 58, 62], [53, 57, 60], [52, 55, 59]],
+      bass: [45, 45, null, 52, 43, 43, null, 50, 41, 41, null, 48, 40, 40, null, 47],
+      lead: [69, null, 72, 76, null, 72, 69, null, 67, null, 70, 74, null, 71, 67, null]
     },
     battle_classico: {
       bpm: 132, drum: 2,
