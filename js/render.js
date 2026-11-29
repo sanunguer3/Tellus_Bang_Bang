@@ -20,22 +20,7 @@
   T.sc = 1;
   T.cv = null;
   T.cx = null;
-  T.camX = 0;
-  T.camY = 0;
-  T.camFollow = false;
   T._infoTxt = '';
-  T._shakeUntil = 0;
-  T._shakeA = 0;
-  T._shakeD = 180;
-  T.shake = (amp, dur) => {
-    if (T.noFx) return;
-    const a = Math.max(0, +amp || 0);
-    const d = Math.max(60, (+dur || 0.18) * 1000);
-    if (a <= 0) return;
-    const now = performance.now();
-    if (now > T._shakeUntil || a >= T._shakeA) { T._shakeA = a; T._shakeD = d; T._shakeUntil = now + d; }
-    else { T._shakeA = Math.min(14, T._shakeA + a * 0.25); T._shakeUntil = Math.max(T._shakeUntil, now + d * 0.5); T._shakeD = Math.max(T._shakeD, d); }
-  };
 
   function roundRect(g, x, y, w, h, r) {
     const rr = Math.min(r, w / 2, h / 2);
@@ -216,26 +201,9 @@
       cv.height = bh;
     }
     T.cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    T.updateScale();
-  };
-
-  // Escala da arena na tela: enquadramento + zoom manual + aproximação da
-  // câmera que segue o líder/foco da ultimate. É barato e roda a cada quadro,
-  // então o zoom responde na hora mesmo sem redimensionar a janela.
-  T.updateScale = () => {
-    const w = T.cw || 1;
-    const h = T.ch || 1;
-    const R = (T.G && (T.G.R0 || T.G.R)) || T.BAL.arenaMax;
+    const R = (T.G && T.G.R0) || T.BAL.arenaMax;
     // +40 deixa o muro inteiro (até R+17) dentro do canvas sem cortes.
-    const fit = Math.min(w, h) / (2 * R + 40);
-    T.camFollow = T.camMode === 'seguir' && !!T.G && T.G.phase === 'fight';
-    const CZ = T.CAM_ZOOM || { min: 0.75, max: 2.4, focus: 1.16 };
-    let z = Number.isFinite(T.zoom) ? T.zoom : 1;
-    z = T.clamp(z, CZ.min, CZ.max);
-    if (T.camFollow) z *= T.BAL.camZoom;
-    const fStr = T.focusStrength ? T.focusStrength() : ((T.zoomFocus && performance.now() < T.zoomFocus) ? 1 : 0);
-    if (fStr > 0) z *= 1 + ((CZ.focus || 1.16) - 1) * fStr;
-    T.sc = fit * z;
+    T.sc = Math.min(w, h) / (2 * R + 40);
   };
 
   let observer = null;
@@ -253,9 +221,8 @@
   // Sprites / standees
   // ---------------------------------------------------------------------------
 
-  function drawStandee(g, c, own, spr, teamCol) {
-    // `spr` é a sprite do golpe; se ela ainda não carregou, usa a do campeão.
-    const im = (spr && T.img({ sprite: spr })) || T.img(c);
+  function drawStandee(g, c, own, strong) {
+    const im = T.img(c);
     const w = 36;
     const h = 44;
     g.save();
@@ -278,12 +245,16 @@
       g.shadowOffsetY = 2;
       g.drawImage(im, dx, dy, dw, dh);
       g.restore();
-      // Sem tingimento de time na sprite: a cor do time fica na aura e no anel.
-      // O vermelho forte em duplicatas também saiu; o anel extra já destaca isso.
+      if (!own) {
+        g.globalCompositeOperation = 'source-atop';
+        g.fillStyle = strong ? 'rgba(239,68,68,.52)' : 'rgba(220,60,60,.34)';
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = 'source-over';
+      }
     } else {
       const col = T.TY[c.t] || '#9ca3af';
       roundRect(g, 3, 5, w - 6, h - 7, 7);
-      g.fillStyle = own ? col : (teamCol || col);
+      g.fillStyle = own ? col : '#7f1d1d';
       g.fill();
       g.lineWidth = 2;
       g.strokeStyle = 'rgba(0,0,0,.55)';
@@ -299,40 +270,26 @@
     g.restore();
   }
 
-  function standee(u, spr) {
-    // Só troca quando a imagem do golpe já carregou; enquanto isso, mantém a
-    // sprite normal para não piscar.
-    const use = spr && T.img({ sprite: spr }) ? spr : '';
-    const im = use ? T.img({ sprite: use }) : T.img(u.c);
+  function standee(u) {
+    const im = T.img(u.c);
     let cache = tokens.get(u.c);
     if (!cache) {
       cache = {};
       tokens.set(u.c, cache);
     }
     const own = u.team === 0;
-    // A chave inclui a sprite e o time: trocar a imagem no editor invalida o
-    // cache na hora, e o substituto sem imagem usa a cor do respectivo time.
-    const casting = (u.castT || 0) > (T.G ? T.G.T : 0);
-    const genKey = casting ? (u.castSkill && (u.castSkill.n || u.castSkill.tier) ? (u.castSkill.n || u.castSkill.tier) : 'cast') : '';
-    const key = (use || (casting ? '' : (u.c.sprite || '')) || ('__gen__' + genKey)) + '|' + (u.team || 0);
+    const strong = !own && (T.G && T.G._dups && T.G._dups.has(u.c.n));
+    const key = own ? 'own' : strong ? 'foe2' : 'foe';
 
-    // Sprite real configurada mas ainda carregando: espera sem piscar.
-    if (!im && use) return null;
-    if (!im && u.c.sprite && T.img(u.c) === null && T.OKIMG.test(u.c.sprite)) return null;
-
+    // Sem imagem carregada: desenha o substituto direto, sem congelar no cache.
+    if (!im && u.c.sprite) return null;
     if (cache[key]) return cache[key];
-
-    // Sem imagem real: usa sprite pixel art gerada em runtime.
-    if (!im && T.pixelSprite) {
-      const gen = T.pixelSprite(u.c, casting ? (u.castSkill || { n: 'cast', cat: 'dano' }) : null);
-      if (gen) { cache[key] = gen; return gen; }
-    }
 
     const cv = document.createElement('canvas');
     cv.width = 36 * TS;
     cv.height = 44 * TS;
     const g = cv.getContext('2d');
-    drawStandee(g, u.c, own, use, T.TC[u.team] || '#38bdf8');
+    drawStandee(g, u.c, own, strong);
     cache[key] = cv;
     return cv;
   }
@@ -401,28 +358,6 @@
     return entry;
   }
 
-  // Faixas coloridas mostradas só no posicionamento: cada time fica na sua.
-  function drawPrepZones(cx, G) {
-    if (!G || G.phase !== 'prep') return;
-    const n = Math.max(1, G.nT || 1);
-    const R = G.R || G.R0;
-    for (let t = 0; t < n; t++) {
-      const z = T.teamZone(t, n);
-      const col = T.TC[t] || '#38bdf8';
-      cx.save();
-      cx.beginPath();
-      cx.moveTo(0, 0);
-      cx.arc(0, 0, R, z.base - z.half, z.base + z.half);
-      cx.closePath();
-      cx.fillStyle = T.rgba(col, t === 0 ? 0.13 : 0.07);
-      cx.fill();
-      cx.lineWidth = 2.5;
-      cx.strokeStyle = T.rgba(col, t === 0 ? 0.6 : 0.34);
-      cx.stroke();
-      cx.restore();
-    }
-  }
-
   function drawArena(cx, G) {
     const entry = getArena(G);
     const arena = G.arena || T.ARENAS[0];
@@ -477,125 +412,34 @@
 
   const HAZ_COL = {
     burn: '#f97316', slow: '#7dd3fc', shock: '#facc15',
-    gust: '#5eead4', spike: '#a3e635', curse: '#a855f7',
-    poison: '#84cc16', mire: '#a8a29e', siphon: '#f43f5e', vortex: '#818cf8'
+    gust: '#5eead4', spike: '#a3e635'
   };
   const HAZ_ICON = {
-    burn: '🔥', slow: '❄️', shock: '⚡', gust: '🌪️', spike: '🌵',
-    curse: '🌑', poison: '☠️', mire: '🕳️', siphon: '🩸', vortex: '🌀'
+    burn: '🔥', slow: '❄️', shock: '⚡', gust: '🌪️', spike: '🌵'
   };
 
   function drawHazards(cx, G) {
     if (!G.haz || !G.haz.length) return;
     G.haz.forEach(h => {
       const col = HAZ_COL[h.type] || '#f97316';
-      const age = Math.max(0, G.T - (h.born || 0));
-      const warn = age < 0.8 ? (0.5 + 0.5 * Math.sin(age * 18)) : 0;
       const pulse = 0.72 + 0.28 * Math.sin((G.T + h.x) * 3);
-      const rad = h.r * 1.35;
-      cx.globalAlpha = (0.55 + warn * 0.25) * pulse;
+      const rad = h.r * 1.3;
+      cx.globalAlpha = 0.75 * pulse;
       cx.drawImage(glow(col), h.x - rad, h.y - rad, rad * 2, rad * 2);
-      cx.globalAlpha = 0.10 + warn * 0.08;
-      cx.fillStyle = col;
+      cx.globalAlpha = 1;
+      cx.strokeStyle = T.rgba(col, 0.5);
+      cx.lineWidth = 1.5;
+      cx.setLineDash([5, 5]);
       cx.beginPath();
-      cx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-      cx.fill();
-      cx.globalAlpha = 0.85;
-      cx.strokeStyle = T.rgba(col, 0.72 + warn * 0.2);
-      cx.lineWidth = 2;
-      cx.setLineDash([6, 4]);
-      cx.beginPath();
-      cx.arc(h.x, h.y, h.r, G.T * 0.4, G.T * 0.4 + Math.PI * 2);
+      cx.arc(h.x, h.y, h.r, G.T, G.T + Math.PI * 2);
       cx.stroke();
       cx.setLineDash([]);
-      cx.globalAlpha = 0.75;
-      cx.font = Math.min(12 * (1 / (T.sc || 1)), h.r * 0.85).toFixed(1) + 'px Georgia, serif';
+      cx.globalAlpha = 0.6;
+      cx.font = Math.min(11 * (1 / (T.sc || 1)), h.r * 0.8).toFixed(1) + 'px Georgia, serif';
       cx.textAlign = 'center';
       cx.textBaseline = 'middle';
       cx.fillText(HAZ_ICON[h.type] || '', h.x, h.y);
       cx.globalAlpha = 1;
-    });
-  }
-
-  function drawRunes(cx, G) {
-    const runes = G.runes || [];
-    if (!runes.length) return;
-    runes.forEach(r => {
-      const left = Math.max(0, r.delay - (G.T - r.born));
-      const charge = r.delay > 0 ? 1 - left / r.delay : 1;
-      const col = r.team === 0 ? '#a78bfa' : '#fb7185';
-      const spin = G.T * (0.6 + charge * 2.4);
-      cx.save();
-      cx.globalAlpha = 0.35 + charge * 0.5;
-      cx.drawImage(glow(col), r.x - r.r * 1.5, r.y - r.r * 1.5, r.r * 3, r.r * 3);
-      cx.globalAlpha = 0.55 + charge * 0.4;
-      cx.strokeStyle = col;
-      cx.lineWidth = 2;
-      cx.beginPath(); cx.arc(r.x, r.y, r.r, 0, Math.PI * 2); cx.stroke();
-      cx.lineWidth = 1;
-      for (let i = 0; i < 6; i++) {
-        const a = spin + i * Math.PI / 3;
-        cx.beginPath();
-        cx.moveTo(r.x + Math.cos(a) * r.r * 0.35, r.y + Math.sin(a) * r.r * 0.35);
-        cx.lineTo(r.x + Math.cos(a + 0.7) * r.r * 0.92, r.y + Math.sin(a + 0.7) * r.r * 0.92);
-        cx.stroke();
-      }
-      cx.beginPath();
-      for (let i = 0; i < 5; i++) {
-        const a = -spin * 0.6 + i * Math.PI * 2 / 5 - Math.PI / 2;
-        const px = r.x + Math.cos(a) * r.r * 0.62;
-        const py = r.y + Math.sin(a) * r.r * 0.62;
-        if (!i) cx.moveTo(px, py); else cx.lineTo(px, py);
-      }
-      cx.closePath(); cx.stroke();
-      cx.globalAlpha = 0.9;
-      cx.fillStyle = col;
-      cx.font = Math.max(12, r.r * 0.5) + 'px Georgia, serif';
-      cx.textAlign = 'center'; cx.textBaseline = 'middle';
-      cx.fillText(left > 0 ? left.toFixed(1) : '✦', r.x, r.y);
-      cx.restore();
-    });
-  }
-
-  function drawObjects(cx, G) {
-    const objs = G.objs || [];
-    if (!objs.length) return;
-    objs.forEach(o => {
-      if (!o || o.hp <= 0) return;
-      const age = G.T - o.born;
-      const fade = age < 0.2 ? age / 0.2 : (o.life - age < 0.5 ? Math.max(0, (o.life - age) / 0.5) : 1);
-      cx.save();
-      cx.globalAlpha = 0.85 * fade;
-      if (o.type === 'wall') {
-        cx.fillStyle = 'rgba(71,85,105,.45)';
-        cx.strokeStyle = '#94a3b8';
-        cx.lineWidth = 3;
-        cx.beginPath(); cx.arc(o.x, o.y, o.r, 0, Math.PI * 2); cx.fill(); cx.stroke();
-        cx.strokeStyle = 'rgba(148,163,184,.5)'; cx.lineWidth = 1.5;
-        cx.beginPath(); cx.moveTo(o.x - o.r * 0.6, o.y); cx.lineTo(o.x + o.r * 0.6, o.y); cx.stroke();
-      } else if (o.type === 'trap') {
-        cx.fillStyle = o.armed ? 'rgba(120,53,15,.35)' : 'rgba(120,53,15,.15)';
-        cx.strokeStyle = o.armed ? '#f59e0b' : '#78716c';
-        cx.lineWidth = 2; cx.setLineDash([4, 4]);
-        cx.beginPath(); cx.arc(o.x, o.y, o.r, 0, Math.PI * 2); cx.fill(); cx.stroke(); cx.setLineDash([]);
-      } else if (o.type === 'totem') {
-        const col = o.sCat === 'dano' || o.sCat === 'debuff' || o.alvo === 'enemy' ? '#fb7185' : '#86efac';
-        cx.fillStyle = T.rgba(col, 0.18); cx.strokeStyle = col; cx.lineWidth = 2;
-        cx.beginPath(); cx.arc(o.x, o.y, o.r, 0, Math.PI * 2); cx.fill(); cx.stroke();
-        cx.fillStyle = 'rgba(15,23,42,.8)';
-        roundRect(cx, o.x - 10, o.y - 18, 20, 28, 5); cx.fill();
-        cx.strokeStyle = col; cx.stroke();
-      }
-      cx.globalAlpha = fade;
-      cx.font = '16px serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-      cx.fillText(o.type === 'wall' ? '🧱' : o.type === 'trap' ? '💣' : '🗿', o.x, o.y);
-      if (o.type !== 'trap' && o.hpM > 0) {
-        const w = 28, h = 4, pct = Math.max(0, o.hp / o.hpM);
-        cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(o.x - w/2, o.y - o.r - 10, w, h);
-        cx.fillStyle = pct > 0.5 ? '#4ade80' : pct > 0.25 ? '#fbbf24' : '#f87171';
-        cx.fillRect(o.x - w/2, o.y - o.r - 10, w * pct, h);
-      }
-      cx.restore();
     });
   }
 
@@ -632,28 +476,6 @@
   // Unidades
   // ---------------------------------------------------------------------------
 
-  // Fator de escala do "pop" ao usar uma habilidade: sobe rápido e volta
-  // suavemente, sem alterar a posição dos pés do boneco.
-  function popScale(u, now) {
-    const end = u.popT || 0;
-    if (end <= now) return 1;
-    const dur = u.popDur || 0.7;
-    const age = Math.max(0, dur - (end - now));
-    const up = Math.min(1, age / 0.12);
-    const down = Math.max(0, 1 - Math.max(0, age - 0.12) / Math.max(0.01, dur - 0.12));
-    return 1 + 0.13 * up * down;
-  }
-
-  // Filtro aplicado só ao desenho do boneco. 'rgb' muda com o tempo; 'cor'
-  // usa um matiz fixo sorteado quando a unidade foi criada.
-  function shinyFilter(u, now) {
-    const k = u.shiny;
-    if (!k || !T.SHINY[k]) return '';
-    if (k === 'rgb') return 'hue-rotate(' + (Math.floor(now * 90) % 360) + 'deg) saturate(2.4) brightness(1.05)';
-    if (k === 'cor' || k === 'aleatoria') return 'hue-rotate(' + (u.shinyHue || 0) + 'deg) saturate(2) brightness(1.08)';
-    return T.SHINY[k].filter || '';
-  }
-
   function drawUnits(cx, G, sel) {
     // Nomes repetidos só mudam quando entram/saem unidades: recalcula pouco.
     if (!G._dups || G._dupLen !== G.us.length) {
@@ -669,44 +491,30 @@
     const dups = G._dups;
 
     const sorted = G.us.slice().sort((a, b) => a.y - b.y);
-    const mine = T.mine ? T.mine() : [];
     sorted.forEach(u => {
       if (!u.alive) return;
-      const sc = u.bossScale || 1;
-      const SW = SPR_W * sc;
-      const SH = SPR_H * sc;
-      const y = u.y + Math.sin(G.T * 5 + u.x * 0.1) * 1.2;
-      const isSel = u === sel && (u.team === 0 || mine.indexOf(u) >= 0);
+      const y = u.y + Math.sin(G.T * 7 + u.x * 0.1) * 1.8;
+      const isSel = u === sel && u.team === 0;
       const own = u.team === 0;
       const enemy = !own;
 
       // Sombra no chão.
       cx.fillStyle = 'rgba(0,0,0,.38)';
       cx.beginPath();
-      cx.ellipse(u.x, u.y + 13 * sc, 17 * sc, 5.5 * sc, 0, 0, Math.PI * 2);
+      cx.ellipse(u.x, u.y + 13, 17, 5.5, 0, 0, Math.PI * 2);
       cx.fill();
 
-      // Aura dos inimigos: vermelha no time 1, verde no 2, roxa no 3.
-      if (enemy && !T.noFx) {
-        const col = T.TC[u.team] || '#f87171';
-        const glowR = 46 * sc;
-        cx.save();
-        cx.globalAlpha = 0.27 + 0.06 * Math.sin(G.T * 3 + u.x * 0.05);
-        cx.drawImage(glow(col), u.x - glowR, y - SH * 0.45 - glowR, glowR * 2, glowR * 2);
-        cx.restore();
-      }
-
       // Anel do time.
-      cx.lineWidth = (enemy ? 3.5 : 3) * Math.max(1, sc * 0.7);
-      cx.strokeStyle = T.TC[u.team] || (enemy ? '#f87171' : '#38bdf8');
+      cx.lineWidth = enemy ? 3.5 : 3;
+      cx.strokeStyle = enemy ? '#ef4444' : (T.TC[u.team] || '#38bdf8');
       cx.beginPath();
-      cx.ellipse(u.x, u.y + 13 * sc, 21 * sc, 8 * sc, 0, 0, Math.PI * 2);
+      cx.ellipse(u.x, u.y + 13, 21, 8, 0, 0, Math.PI * 2);
       cx.stroke();
       if (enemy && dups.has(u.c.n)) {
-        cx.lineWidth = 1.5 * Math.max(1, sc * 0.7);
+        cx.lineWidth = 1.5;
         cx.strokeStyle = 'rgba(255,255,255,.55)';
         cx.beginPath();
-        cx.ellipse(u.x, u.y + 13 * sc, 25 * sc, 10 * sc, 0, 0, Math.PI * 2);
+        cx.ellipse(u.x, u.y + 13, 25, 10, 0, 0, Math.PI * 2);
         cx.stroke();
       }
 
@@ -714,172 +522,88 @@
         cx.strokeStyle = '#fff';
         cx.setLineDash([4, 3]);
         cx.beginPath();
-        cx.ellipse(u.x, u.y + 13 * sc, 26 * sc, 11 * sc, 0, 0, Math.PI * 2);
+        cx.ellipse(u.x, u.y + 13, 26, 11, 0, 0, Math.PI * 2);
         cx.stroke();
         cx.setLineDash([]);
-
-        // Ponto tocado pelo jogador: mostra para onde o líder "quer" ir.
-        if (u.wish && u.wish.t > G.T) {
-          const a = Math.min(1, (u.wish.t - G.T) / 1.2);
-          cx.save();
-          cx.globalAlpha = 0.35 + 0.35 * a;
-          cx.strokeStyle = '#fde68a';
-          cx.lineWidth = 2;
-          cx.setLineDash([5, 4]);
-          cx.beginPath();
-          cx.moveTo(u.x, u.y);
-          cx.lineTo(u.wish.x, u.wish.y);
-          cx.stroke();
-          cx.beginPath();
-          cx.arc(u.wish.x, u.wish.y, 10, 0, Math.PI * 2);
-          cx.stroke();
-          cx.restore();
-        }
       }
 
       // Aura de time/estado (sprite de brilho em cache, sem gradiente novo).
-      if (!T.noFx && (u.buffT > G.T || u.rageT > G.T)) {
+      if (u.buffT > G.T || u.rageT > G.T) {
         const col = u.buffT > G.T ? '#7dd3fc' : '#fb7185';
-        const glowR = 52 * sc;
+        const glowR = 52;
         cx.globalAlpha = 0.55;
-        cx.drawImage(glow(col), u.x - glowR, y - SH * 0.45 - glowR, glowR * 2, glowR * 2);
+        cx.drawImage(glow(col), u.x - glowR, y - SPR_H * 0.45 - glowR, glowR * 2, glowR * 2);
         cx.globalAlpha = 1;
       }
 
-      // Sprite do campeão, com o leve "pop" de escala ao usar habilidade.
-      const ps = popScale(u, G.T);
-      cx.save();
-      if (ps !== 1) {
-        cx.translate(u.x, y + 12 * sc);
-        cx.scale(ps, ps);
-        cx.translate(-u.x, -(y + 12 * sc));
-      }
-      const spr = (u.castT || 0) > G.T ? u.castImg : '';
-      const cv = standee(u, spr);
-      const shine = shinyFilter(u, G.T);
-      if (shine) cx.filter = shine;
+      const cv = standee(u);
       if (cv) {
-        const sx = u.x - SW / 2;
-        const sy = y + 12 * sc - SH;
-        const flip = u.face === -1;
-        if (flip) {
-          cx.save();
-          cx.translate(u.x, 0);
-          cx.scale(-1, 1);
-          cx.translate(-u.x, 0);
-        }
-        cx.drawImage(cv, sx, sy, SW, SH);
-        if (flip) cx.restore();
+        cx.drawImage(cv, u.x - SPR_W / 2, y + 12 - SPR_H, SPR_W, SPR_H);
       } else {
+        // Substituto temporário enquanto a imagem carrega.
         const col = T.TY[u.c.t] || '#9ca3af';
-        cx.save();
-        if (u.face === -1) {
-          cx.translate(u.x, 0);
-          cx.scale(-1, 1);
-          cx.translate(-u.x, 0);
-        }
-        cx.fillStyle = enemy ? T.rgba(T.TC[u.team] || '#f87171', 0.62) : col;
-        roundRect(cx, u.x - 23 * sc, y + 12 * sc - SH * 0.78, 46 * sc, SH * 0.78, 9 * sc);
+        cx.fillStyle = enemy ? '#7f1d1d' : col;
+        roundRect(cx, u.x - 23, y + 12 - SPR_H * 0.78, 46, SPR_H * 0.78, 9);
         cx.fill();
         cx.lineWidth = 2;
         cx.strokeStyle = 'rgba(0,0,0,.55)';
         cx.stroke();
         cx.fillStyle = '#fff';
-        cx.font = 'bold ' + (24 * sc).toFixed(0) + 'px Georgia, serif';
+        cx.font = 'bold ' + (24).toFixed(0) + 'px Georgia, serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
-        cx.fillText((u.c.n || '?')[0], u.x, y + 12 * sc - SH * 0.39);
-        cx.restore();
-      }
-      cx.restore();
-
-      // Selo do nerf por atributos negativos, ao lado da sprite.
-      const nf = u.nerf || T.nerf(u.c);
-      if (nf.total) {
-        const bx = u.x + SW * 0.34;
-        const by = y + 12 * sc - SH + 9 * sc;
-        cx.save();
-        cx.fillStyle = 'rgba(90,15,25,.92)';
-        cx.strokeStyle = '#f87171';
-        cx.lineWidth = 1.5;
-        cx.beginPath();
-        cx.arc(bx, by, 9 * sc, 0, Math.PI * 2);
-        cx.fill();
-        cx.stroke();
-        cx.fillStyle = '#fff';
-        cx.font = 'bold ' + (12 * sc).toFixed(0) + 'px sans-serif';
-        cx.textAlign = 'center';
-        cx.textBaseline = 'middle';
-        cx.fillText('!', bx, by + 0.5);
-        cx.restore();
+        cx.fillText((u.c.n || '?')[0], u.x, y + 12 - SPR_H * 0.39);
       }
 
-      if (!T.noFx && G.T < u.fl) {
+      if (G.T < u.fl) {
         cx.globalAlpha = 0.55;
         cx.fillStyle = '#fff';
         cx.beginPath();
-        cx.arc(u.x, y - SH * 0.5, 22 * sc, 0, Math.PI * 2);
+        cx.arc(u.x, y - SPR_H * 0.5, 22, 0, Math.PI * 2);
         cx.fill();
         cx.globalAlpha = 1;
       }
 
+      // Texto e indicadores são medidos em pixels de tela (S = 1 / escala
+      // do mundo) para continuarem legíveis em qualquer tamanho de janela.
       const S = 1 / (T.sc || 1);
-      const topEdge = (T.camY || 0) - T.ch / (2 * T.sc) + 4;
+      const topEdge = -T.ch / (2 * T.sc) + 4;
 
-      // Vida.
-      const bh = Math.max(5, 4 * S) * (sc > 1 ? 1.4 : 1);
-      const bw = 62 * sc;
-      const hpY = Math.max(topEdge, y + 12 * sc - SH - 4 - bh);
+      // Vida. A barra fica acima do standee e presa à borda visível para não
+      // sair da tela quando o campeão está colado no topo da arena.
+      const bh = Math.max(5, 4 * S);
+      const hpY = Math.max(topEdge, y + 12 - SPR_H - 4 - bh);
       const hpf = Math.max(0, u.hp / u.hpM);
       cx.fillStyle = 'rgba(0,0,0,.66)';
-      roundRect(cx, u.x - bw / 2, hpY, bw, bh, bh / 2);
+      roundRect(cx, u.x - 31, hpY, 62, bh, bh / 2);
       cx.fill();
       cx.fillStyle = hpf > 0.35 ? (own ? '#6ee7a0' : '#fb7185') : '#fbbf24';
       if (hpf > 0) {
-        roundRect(cx, u.x - bw / 2 + 1.5, hpY + 1, (bw - 3) * hpf, bh - 2, (bh - 2) / 2);
+        roundRect(cx, u.x - 29.5, hpY + 1, 59 * hpf, bh - 2, (bh - 2) / 2);
         cx.fill();
-      }
-
-      if (u.isBoss) {
-        const cf = 10 * S * Math.max(1, sc * 0.55);
-        const cl = '👑 CHEFE';
-        cx.font = 'bold ' + cf.toFixed(1) + 'px Georgia, serif';
-        const cw = cx.measureText(cl).width + cf * 0.8;
-        const chh = cf * 1.35;
-        const cy = hpY - chh - 2 * S;
-        cx.fillStyle = 'rgba(40,20,5,.82)';
-        roundRect(cx, u.x - cw / 2, cy, cw, chh, chh / 2);
-        cx.fill();
-        cx.strokeStyle = '#fbbf24';
-        cx.lineWidth = Math.max(1, 1.2 * S);
-        cx.stroke();
-        cx.fillStyle = '#fde68a';
-        cx.textAlign = 'center';
-        cx.textBaseline = 'middle';
-        cx.fillText(cl, u.x, cy + chh / 2);
       }
 
       // Recarga do ataque básico.
       cx.fillStyle = 'rgba(0,0,0,.55)';
-      cx.fillRect(u.x - 21 * sc, y + 24 * sc, 42 * sc, 3 * Math.max(1, sc * 0.7));
+      cx.fillRect(u.x - 21, y + 24, 42, 3);
       cx.fillStyle = 'rgba(255,255,255,.85)';
-      cx.fillRect(u.x - 21 * sc, y + 24 * sc, 42 * sc * Math.min(1, Math.max(0, 1 - u.at)), 3 * Math.max(1, sc * 0.7));
+      cx.fillRect(u.x - 21, y + 24, 42 * Math.min(1, Math.max(0, 1 - u.at)), 3);
 
       if (u.shield > 0) {
         cx.strokeStyle = 'rgba(56,189,248,.9)';
         cx.lineWidth = Math.max(2, 1.6 * S);
         cx.beginPath();
-        cx.arc(u.x, y - SH * 0.42, 44 * sc, 0, Math.PI * 2);
+        cx.arc(u.x, y - SPR_H * 0.42, 44, 0, Math.PI * 2);
         cx.stroke();
       }
 
       // Windup da habilidade.
-      if (!T.noFx && u.wind) {
+      if (u.wind) {
         const p = 1 - Math.max(0, u.wind.t) / u.wind.max;
         cx.strokeStyle = '#fcd34d';
         cx.lineWidth = Math.max(3, 2.6 * S);
         cx.beginPath();
-        cx.arc(u.x, y - SH * 0.42, 39 * sc, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p);
+        cx.arc(u.x, y - SPR_H * 0.42, 39, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p);
         cx.stroke();
       }
 
@@ -903,12 +627,12 @@
         const w = cx.measureText(label).width + lf * 0.9;
         const hh = lf * 1.35;
         cx.fillStyle = 'rgba(0,0,0,.66)';
-        roundRect(cx, u.x - w / 2, y + 30 * sc, w, hh, hh / 2);
+        roundRect(cx, u.x - w / 2, y + 30, w, hh, hh / 2);
         cx.fill();
         cx.fillStyle = '#fde68a';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
-        cx.fillText(label, u.x, y + 30 * sc + hh / 2);
+        cx.fillText(label, u.x, y + 30 + hh / 2);
       }
     });
   }
@@ -918,48 +642,33 @@
   // ---------------------------------------------------------------------------
 
   function drawFxBelow(cx, fx) {
-    const fsx = T.fxScale || 1;
     fx.forEach(f => {
       const a = Math.max(0, Math.min(1, f.l / f.max));
       if (f.k === 'ring') {
-        const r = 65 * fsx * (1.2 - a);
-        cx.globalAlpha = Math.min(0.22, a * 0.35);
-        cx.fillStyle = f.col;
-        cx.beginPath(); cx.arc(f.x, f.y, r, 0, Math.PI * 2); cx.fill();
         cx.globalAlpha = Math.min(1, a * 1.5);
-        cx.strokeStyle = f.col; cx.lineWidth = 3 * fsx;
-        cx.beginPath(); cx.arc(f.x, f.y, r, 0, Math.PI * 2); cx.stroke();
+        cx.strokeStyle = f.col;
+        cx.lineWidth = 3;
+        cx.beginPath();
+        cx.arc(f.x, f.y, 65 * (1.2 - a), 0, Math.PI * 2);
+        cx.stroke();
       } else if (f.k === 'line') {
-        cx.globalAlpha = Math.min(1, a * 1.4);
-        cx.strokeStyle = f.col; cx.lineWidth = 3 * fsx;
-        cx.lineCap = 'round';
-        cx.beginPath(); cx.moveTo(f.x, f.y); cx.lineTo(f.x2, f.y2); cx.stroke();
-        cx.globalAlpha = Math.min(.5, a * .7);
-        cx.lineWidth = 7 * fsx; cx.stroke();
-        cx.lineCap = 'butt';
-      } else if (f.k === 'r2') {
-        const r = f.x2 * fsx * (1.2 - a);
-        cx.globalAlpha = Math.min(0.18, a * 0.3);
-        cx.fillStyle = f.col;
-        cx.beginPath(); cx.arc(f.x, f.y, r, 0, Math.PI * 2); cx.fill();
         cx.globalAlpha = Math.min(1, a * 1.5);
-        cx.strokeStyle = f.col; cx.lineWidth = 3 * fsx;
-        cx.beginPath(); cx.arc(f.x, f.y, r, 0, Math.PI * 2); cx.stroke();
-      } else if (f.k === 'spark') {
-        const parts = f.parts || [];
-        for (let i = 0; i < parts.length; i++) {
-          const p = parts[i];
-          const t = 1 - a;
-          const px = f.x + p.vx * t * 38 * fsx;
-          const py = f.y + p.vy * t * 38 * fsx - t * t * 18 * fsx;
-          cx.globalAlpha = Math.min(1, a * 1.7);
-          cx.fillStyle = p.c || f.col;
-          cx.beginPath(); cx.arc(px, py, Math.max(0.8, p.s * a * fsx), 0, Math.PI * 2); cx.fill();
-        }
+        cx.strokeStyle = f.col;
+        cx.lineWidth = 2;
+        cx.beginPath();
+        cx.moveTo(f.x, f.y);
+        cx.lineTo(f.x2, f.y2);
+        cx.stroke();
+      } else if (f.k === 'r2') {
+        cx.globalAlpha = Math.min(1, a * 1.5);
+        cx.strokeStyle = f.col;
+        cx.lineWidth = 3;
+        cx.beginPath();
+        cx.arc(f.x, f.y, f.x2 * (1.2 - a), 0, Math.PI * 2);
+        cx.stroke();
       }
     });
     cx.globalAlpha = 1;
-    cx.lineCap = 'butt';
   }
 
   function drawCallouts(cx, G) {
@@ -971,7 +680,7 @@
     const fs = 12 * S;
     const hh = fs * 1.55;
     const gap = 18 * S;
-    const topEdge = (T.camY || 0) - T.ch / (2 * T.sc) + hh / 2 + 2;
+    const topEdge = -T.ch / (2 * T.sc) + hh / 2 + 2;
     const bh = Math.max(5, 4 * S);
     const base = 12 - SPR_H - 4 - bh - 4 - hh / 2;
     calls.forEach(f => {
@@ -1002,18 +711,15 @@
   }
 
   function drawFxTop(cx, G) {
-    const fsx = T.fxScale || 1;
     G.pr.forEach(p => {
       if (p.sp) {
         const im = T.img({ sprite: p.sp });
         if (im) {
-          const s = 18 * fsx;
-          cx.drawImage(im, p.x - s / 2, p.y - s / 2, s, s);
+          cx.drawImage(im, p.x - 9, p.y - 9, 18, 18);
           return;
         }
       }
-      const s = 16 * fsx;
-      cx.drawImage(dot(p.col), p.x - s / 2, p.y - s / 2, s, s);
+      cx.drawImage(dot(p.col), p.x - 8, p.y - 8, 16, 16);
     });
 
     G.fx.forEach(f => {
@@ -1022,28 +728,21 @@
       if (f.k === 'img') {
         const im = T.img({ sprite: f.txt });
         if (im) {
-          const s = 64 * fsx;
           cx.globalAlpha = Math.min(1, a * 2);
-          cx.drawImage(im, f.x - s / 2, f.y - s / 2, s, s);
+          cx.drawImage(im, f.x - 32, f.y - 32, 64, 64);
         }
       } else if (f.k === 't') {
         const S = 1 / (T.sc || 1);
-        const crit = /!$/.test(String(f.txt));
-        const base = (crit ? 17 : 13) * fsx;
-        const pop = 1 + Math.max(0, (a - 0.7) / 0.3) * 0.25;
-        const fs = base * S * pop;
-        cx.globalAlpha = Math.min(1, a * 2.1);
-        cx.font = 'bold ' + fs.toFixed(1) + 'px "Cinzel", Georgia, serif';
+        cx.globalAlpha = Math.min(1, a * 2);
+        cx.font = 'bold ' + (13 * S).toFixed(1) + 'px Georgia, serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
-        cx.lineWidth = Math.max(2.5, (crit ? 4 : 3) * S * fsx);
-        cx.strokeStyle = 'rgba(0,0,0,.75)';
-        const ty = f.y - (0.7 - f.l) * 16 * S * fsx;
+        cx.lineWidth = Math.max(2, 3 * S);
+        cx.strokeStyle = 'rgba(0,0,0,.7)';
+        const ty = f.y - (0.7 - f.l) * 14 * S;
         cx.strokeText(f.txt, f.x, ty);
-        if (crit) { cx.shadowColor = f.col; cx.shadowBlur = 10 * S * fsx; }
         cx.fillStyle = f.col;
         cx.fillText(f.txt, f.x, ty);
-        cx.shadowBlur = 0;
       }
     });
     cx.globalAlpha = 1;
@@ -1064,7 +763,7 @@
     cx.textAlign = 'center';
     cx.textBaseline = 'middle';
     const w = Math.min(cx.measureText(b.txt).width + fs * 1.6, T.cw / (T.sc || 1) - 12);
-    const y = (T.camY || 0) - T.ch / (2 * T.sc) + hh * 0.8;
+    const y = -G.R0 + hh * 0.8;
     cx.fillStyle = 'rgba(8,12,10,.72)';
     roundRect(cx, -w / 2, y - hh / 2, w, hh, hh / 2);
     cx.fill();
@@ -1080,90 +779,20 @@
     const G = T.G;
     if (!G || !T.cx) return;
     const cx = T.cx;
-    T.updateScale();
     cx.clearRect(0, 0, T.cw, T.ch);
-
-    // Câmera: fixa no centro, seguindo o líder ou deslocada pelo arraste fora
-    // da arena. O zoom manual (e o foco da ultimate) é aplicado em updateScale.
-    T.camFollow = T.camMode === 'seguir' && G.phase === 'fight';
-    let camX = 0;
-    let camY = 0;
-    const focusStr = T.focusStrength ? T.focusStrength() : ((T.zoomFocus && performance.now() < T.zoomFocus) ? 1 : 0);
-    const focus = focusStr > 0.01;
-    if (T.camFollow || focus) {
-      const mine = T.mine();
-      let lead = mine[T.selI] || mine.find(u => u.alive);
-      const target = T.camTarget || 'lider';
-      if (target === 'baixo') {
-        lead = mine.filter(u => u.alive).sort((a, b) => (a.hp / a.hpM) - (b.hp / b.hpM))[0] || lead;
-      } else if (target === 'perto') {
-        const enemies = (G.units || []).filter(u => u.alive && u.team !== 0);
-        const alive = mine.filter(u => u.alive);
-        if (alive.length && enemies.length) {
-          lead = alive.slice().sort((a, b) => {
-            const da = Math.min(...enemies.map(e => T.hypot(e.x - a.x, e.y - a.y)));
-            const db = Math.min(...enemies.map(e => T.hypot(e.x - b.x, e.y - b.y)));
-            return da - db;
-          })[0] || lead;
-        }
-      } else if (target === 'centro') {
-        const alive = mine.filter(u => u.alive);
-        if (alive.length) {
-          lead = {
-            x: alive.reduce((s, u) => s + u.x, 0) / alive.length,
-            y: alive.reduce((s, u) => s + u.y, 0) / alive.length
-          };
-        }
-      }
-      if (lead) {
-        const R = G.R || G.R0;
-        const halfW = T.cw / (2 * T.sc);
-        const halfH = T.ch / (2 * T.sc);
-        const limX = Math.max(0, R + 18 - halfW);
-        const limY = Math.max(0, R + 18 - halfH);
-        camX = T.clamp(lead.x, -limX, limX);
-        camY = T.clamp(lead.y, -limY, limY);
-      }
-    }
-    // O arraste do jogador soma ao enquadramento e é limitado para a arena não
-    // desaparecer. Durante o foco da ultimate ele é ignorado temporariamente.
-    if (!focus) {
-      const R = (G.R || G.R0 || T.BAL.arenaMax) + 24;
-      const halfW = T.cw / (2 * T.sc);
-      const halfH = T.ch / (2 * T.sc);
-      const slack = (T.CAM_ZOOM && T.CAM_ZOOM.panSlack) || 0;
-      const limX = Math.max(slack, R - halfW);
-      const limY = Math.max(slack, R - halfH);
-      camX = T.clamp(camX + (T.panX || 0), -limX, limX);
-      camY = T.clamp(camY + (T.panY || 0), -limY, limY);
-    }
-    T.camX = camX;
-    T.camY = camY;
-
-    let sx = 0, sy = 0;
-    if (!T.noFx && T._shakeUntil > performance.now()) {
-      const k = Math.max(0, Math.min(1, (T._shakeUntil - performance.now()) / (T._shakeD || 180)));
-      const mag = T._shakeA * k * k;
-      sx = (Math.random() * 2 - 1) * mag;
-      sy = (Math.random() * 2 - 1) * mag;
-    }
-
     cx.save();
-    cx.translate(T.cw / 2 - camX * T.sc + sx, T.ch / 2 - camY * T.sc + sy);
+    cx.translate(T.cw / 2, T.ch / 2);
     cx.scale(T.sc, T.sc);
 
     drawArena(cx, G);
-    if (!T.noFx) drawPrepZones(cx, G);
-    if (!T.noFx) drawHazards(cx, G);
-    if (!T.noFx) drawRunes(cx, G);
-    if (!T.noFx) drawObjects(cx, G);
-    if (!T.noFx) drawFxBelow(cx, G.fx);
+    drawHazards(cx, G);
+    drawFxBelow(cx, G.fx);
     const sel = T.mine()[T.selI];
     drawUnits(cx, G, sel);
-    if (!T.noFx) drawBoxes(cx, G);
-    if (!T.noFx) drawFxTop(cx, G);
-    if (!T.noFx) drawCallouts(cx, G);
-    if (!T.noFx) drawBanner(cx, G);
+    drawBoxes(cx, G);
+    drawFxTop(cx, G);
+    drawCallouts(cx, G);
+    drawBanner(cx, G);
 
     cx.restore();
     cx.globalAlpha = 1;
