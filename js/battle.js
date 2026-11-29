@@ -253,9 +253,17 @@
     return left;
   };
 
-  T.hit = (a, b, mult) => {
+  T.hit = (a, b, mult, s) => {
     const G = T.G;
     if (!G || !a || !b || !b.alive) return null;
+    // Confusão: o golpe volta contra quem o desferiu.
+    if ((a.confusT || 0) > G.T && a !== b) {
+      T.fx(a.x, a.y - 18, '😵 se acertou', '#f0abfc');
+      b = a;
+    } else if ((a.madT || 0) > G.T && b.team === a.team) {
+      const mates = G.us.filter(x => x.alive && x.team === a.team && x !== a);
+      if (mates.length) b = mates.reduce((x, y) => T.dist(a, x) < T.dist(a, y) ? x : y);
+    }
     const pa = T.PI[a.c.p] || {};
     const pb = T.PI[b.c.p] || {};
 
@@ -271,10 +279,6 @@
     // Dano indefinido (vazio/NaN/infinito) é zero — nunca vira ataque normal.
     const raw = Number.isFinite(+mult) ? +mult : 0;
     let m = raw * Math.pow(1.25, T.rel(a.c, b.c)) * Math.pow(0.75, T.rel(b.c, a.c));
-    if (m <= 0) {
-      T.fx(b.x, b.y - 18, '0', '#9ca3af');
-      return { dmg: 0 };
-    }
     if (a.buffT > G.T) m *= 1 + pow(a, 'buffPow', 0.30);
     if (pa.dmg) m *= pa.dmg;
     if (pa.dmgLow) m *= 1 + (pa.dmgLow - 1) * (1 - a.hp / a.hpM);
@@ -295,7 +299,18 @@
     const critBonus = a.o ? (a.o.k === 'atk' ? 15 : a.o.k === 'fin' ? 30 : 0) : 0;
     const critChance = a.crit + critBonus + (a.critT > G.T ? pow(a, 'critPow', T.EFX.crit.amount) : 0);
     const crit = Math.random() * 100 < critChance;
-    if (crit) m *= 1.5;
+    let critFx = null;
+    if (crit && s && s.ef && s.ef.critFx && effectRoll(s, 'critFx', b)) {
+      critFx = T.efCfg(s, 'critFx');
+    }
+    if (crit) {
+      if (critFx && critFx.mode !== 'dano') m = 0;
+      else m *= critFx ? Math.max(1, critFx.d / 100) : 1.5;
+    }
+    if (m <= 0 && !critFx) {
+      T.fx(b.x, b.y - 18, '0', '#9ca3af');
+      return { dmg: 0 };
+    }
     if (b.o && b.o.k === 'def') m *= 0.7;
     m = Math.min(m, T.BAL.damageCap);
 
@@ -304,13 +319,27 @@
     T.fx(b.x, b.y - 8, '', crit ? '#fde047' : (a.c.c || '#fff'), 'spark', crit ? 10 : 5);
     if (crit && T.shake) T.shake(2.5, 0.12);
     unitSfx(crit ? 'crit' : 'hit', a, true);
-    T.damage(b, dmg, 'foi nocauteado', { attacker: a, crit });
+    if (dmg > 0) T.damage(b, dmg, 'foi nocauteado', { attacker: a, crit });
     b.lastHit = a;
 
     if (crit) {
       T.callout(a, '💥 crítico ' + Math.round(dmg), 'crit');
       // Todo crítico deixa uma caixinha de bônus perto de quem criticou.
       T.spawnBox(a.x + (Math.random() * 44 - 22), a.y + (Math.random() * 44 - 22));
+      if (critFx && critFx.mode !== 'dano') {
+        const mode = critFx.mode;
+        const fake = { ef: {}, efv: {}, mult: s.mult, cat: s.cat };
+        if (mode === 'chamas') fake.ef.burn = 1;
+        else if (mode === 'veneno') fake.ef.poison = 1;
+        else if (mode === 'paralise') fake.ef.paralyze = 1;
+        if (Object.keys(fake.ef).length) {
+          fake.efv = Object.assign({}, s.efv || {});
+          if (mode === 'chamas') fake.efv.burn = { d: 4, p: Math.max(20, critFx.d / 4), c: 100 };
+          else if (mode === 'veneno') fake.efv.poison = { d: 5, p: Math.max(14, critFx.d / 5), c: 100 };
+          applyStatus(a, b, fake);
+          T.fx(b.x, b.y - 28, '💥 ' + T.EFMODE.critFx[mode], '#fde047');
+        }
+      }
     }
 
     // Sanguinária e o efeito Roubar vida recuperam parte do dano causado.
@@ -333,8 +362,14 @@
   T.shoot = (a, target, mult, speed, sprite, skill, rng, seq) => {
     const G = T.G;
     if (!G || !a || !target) return;
-    const d = T.dist(a, target);
+    const d = Math.max(1, T.dist(a, target));
     const v = Math.max(60, speed || 230);
+    const sk = skill || {};
+    const cfg = key => T.efCfg(sk, key);
+    const pierce = sk.ef && sk.ef.pierce ? cfg('pierce') : null;
+    const bounce = sk.ef && sk.ef.bounce ? cfg('bounce') : null;
+    const homing = sk.ef && sk.ef.homing ? cfg('homing') : null;
+    const chain = sk.ef && sk.ef.chain ? cfg('chain') : null;
     G.pr.push({
       x: a.x,
       y: a.y,
@@ -347,7 +382,15 @@
       seq: seq || null,
       sp: sprite || (T.pixelProj ? ((T.pixelProj(skill, a.c) || {}).src || '') : ''),
       l: (rng || 300) / v,
-      col: T.TY[a.c.t]
+      col: T.TY[a.c.t],
+      tgt: target,
+      pierceLeft: pierce ? (pierce.p > 0 ? Math.round(pierce.p) : Infinity) : 0,
+      bouncesLeft: bounce ? Math.max(1, Math.round(bounce.p)) : 0,
+      homing: homing ? homing.p / 100 : 0,
+      homingRange: homing ? Math.max(60, homing.d) : 0,
+      chainLeft: chain ? Math.max(1, Math.round(chain.p)) : 0,
+      chainRadius: chain ? Math.max(60, chain.d) : 0,
+      seen: []
     });
   };
 
@@ -398,6 +441,20 @@
 
   // Aplica status ofensivos. Duração e força vêm da configuração do efeito;
   // campeões antigos sem `efv` continuam escalando pelo multiplicador.
+  // Cada efeito tem sua própria chance, independente de ter havido dano.
+  // Legacy (sem `efv.c`) continua com 100%.
+  function effectRoll(s, key, target) {
+    const cfg = T.efCfg(s, key);
+    const c = cfg.c == null ? 100 : cfg.c;
+    if (c <= 0) return false;
+    if (c >= 100) return true;
+    const ok = Math.random() * 100 < c;
+    if (!ok && target && target.alive && T.fx) {
+      T.fx(target.x, target.y - 14, '✖', '#cbd5e1');
+    }
+    return ok;
+  }
+
   function applyStatus(u, e, s) {
     const G = T.G;
     if (!G || !e.alive) return;
@@ -405,6 +462,7 @@
     const atk = u.atk || 10;
     const keys = [];
     const dot = (timeField, dmgField, key) => {
+      if (!effectRoll(s, key, e)) return;
       const d = hostilePow(s, key, 'd');
       const p = hostilePow(s, key, 'p');
       e[timeField] = Math.max(e[timeField], G.T + d);
@@ -416,20 +474,28 @@
     if (ef.burn) dot('burnT', 'burnD', 'burn');
     if (ef.poison) dot('poisonT', 'poisonD', 'poison');
     if (ef.bleed) dot('bleedT', 'bleedD', 'bleed');
-    if (ef.curse) {
+    if (ef.curse && effectRoll(s, 'curse', e)) {
       const d = hostilePow(s, 'curse', 'd');
       e.curseT = Math.max(e.curseT, G.T + d);
       e.cursePow = Math.max(e.cursePow || 0, hostilePow(s, 'curse', 'p') / 100);
       keys.push('curse');
     }
-    if (ef.paralyze) {
+    if (ef.paralyze && effectRoll(s, 'paralyze', e)) {
       e.paraT = Math.max(e.paraT, G.T + controlDur(e, hostilePow(s, 'paralyze', 'd')));
       keys.push('para');
     }
-    if (ef.slow) {
+    if (ef.slow && effectRoll(s, 'slow', e)) {
       e.slowT = Math.max(e.slowT, G.T + controlDur(e, hostilePow(s, 'slow', 'd')));
       e.slowPow = Math.max(e.slowPow || 0, hostilePow(s, 'slow', 'p') / 100);
       keys.push('slow');
+    }
+    if (ef.confuse && effectRoll(s, 'confuse', e)) {
+      e.confusT = Math.max(e.confusT || 0, G.T + controlDur(e, hostilePow(s, 'confuse', 'd')));
+      keys.push('confuse');
+    }
+    if (ef.mad && effectRoll(s, 'mad', e)) {
+      e.madT = Math.max(e.madT || 0, G.T + controlDur(e, hostilePow(s, 'mad', 'd')));
+      keys.push('mad');
     }
     if (!keys.length) return;
     T.callout(e, keys.map(k => T.STAT[k][0]).join(''), 'debuff');
@@ -460,19 +526,19 @@
       keys.push(key);
     };
 
-    if (ef.power) arm('power', 'buffT', 'buffPow', T.efCfg(s, 'power'), true);
+    if (ef.power && effectRoll(s, 'power', chosen && chosen[0])) arm('power', 'buffT', 'buffPow', T.efCfg(s, 'power'), true);
     else if (s.cat === 'buff' && !s.efv) {
       // Só campeões salvos antes do seletor de efeitos tinham buff implícito.
       arm('power', 'buffT', 'buffPow', T.efCfg({ ef: { power: 1 }, mult: s.mult }, 'power'), true);
     }
-    if (ef.crit) arm('crit', 'critT', 'critPow', T.efCfg(s, 'crit'), false);
-    if (ef.haste) arm('haste', 'hasteT', 'hastePow', T.efCfg(s, 'haste'), true);
-    if (ef.move) arm('move', 'moveT', 'movePow', T.efCfg(s, 'move'), true);
-    if (ef.dodge) arm('dodge', 'dodgeT', 'dodgePow', T.efCfg(s, 'dodge'), false);
-    if (ef.drain) arm('drain', 'stealT', 'stealPow', T.efCfg(s, 'drain'), true);
-    if (ef.rage) arm('rage', 'rageT', 'ragePow', T.efCfg(s, 'rage'), true);
-    if (ef.guard) arm('guard', 'drT', 'drPow', T.efCfg(s, 'guard'), true);
-    if (ef.regen) {
+    if (ef.crit && effectRoll(s, 'crit', chosen && chosen[0])) arm('crit', 'critT', 'critPow', T.efCfg(s, 'crit'), false);
+    if (ef.haste && effectRoll(s, 'haste', chosen && chosen[0])) arm('haste', 'hasteT', 'hastePow', T.efCfg(s, 'haste'), true);
+    if (ef.move && effectRoll(s, 'move', chosen && chosen[0])) arm('move', 'moveT', 'movePow', T.efCfg(s, 'move'), true);
+    if (ef.dodge && effectRoll(s, 'dodge', chosen && chosen[0])) arm('dodge', 'dodgeT', 'dodgePow', T.efCfg(s, 'dodge'), false);
+    if (ef.drain && effectRoll(s, 'drain', chosen && chosen[0])) arm('drain', 'stealT', 'stealPow', T.efCfg(s, 'drain'), true);
+    if (ef.rage && effectRoll(s, 'rage', chosen && chosen[0])) arm('rage', 'rageT', 'ragePow', T.efCfg(s, 'rage'), true);
+    if (ef.guard && effectRoll(s, 'guard', chosen && chosen[0])) arm('guard', 'drT', 'drPow', T.efCfg(s, 'guard'), true);
+    if (ef.regen && effectRoll(s, 'regen', chosen && chosen[0])) {
       const c = T.efCfg(s, 'regen');
       targets.forEach(a => {
         a.regenT = Math.max(a.regenT || 0, G.T + Math.abs(c.d));
@@ -480,10 +546,10 @@
       });
       keys.push('regen');
     }
-    if (ef.cleanse) {
+    if (ef.cleanse && effectRoll(s, 'cleanse', chosen && chosen[0])) {
       targets.forEach(a => {
         ['burnT', 'poisonT', 'bleedT', 'curseT', 'paraT', 'slowT',
-          'burnD', 'poisonD', 'bleedD'].forEach(k => { a[k] = 0; });
+          'confusT', 'madT', 'burnD', 'poisonD', 'bleedD'].forEach(k => { a[k] = 0; });
       });
       keys.push('cleanse');
     }
@@ -497,6 +563,41 @@
     );
   }
 
+  // Choque que salta entre inimigos. O modo pode escolher quantidade ou raio.
+  function shockChain(u, s, anchor, foes) {
+    const G = T.G;
+    if (!G || !anchor || !foes || !foes.length) return;
+    const cfg = T.efCfg(s, 'shockChain');
+    const sorted = foes.slice().sort((a, b) =>
+      T.dist(anchor, a) - T.dist(anchor, b));
+    const list = cfg.mode === 'distancia'
+      ? sorted.filter(e => T.dist(anchor, e) <= cfg.p)
+      : sorted.slice(0, Math.max(1, Math.round(cfg.p)));
+    let from = anchor;
+    list.forEach(e => {
+      if (!e.alive) return;
+      T.hit(u, e, s.mult, s);
+      applyStatus(u, e, s);
+      T.fx(from.x, from.y, '', '#a78bfa', 'line', e.x, e.y);
+      T.fx(e.x, e.y - 12, '⚡', '#c4b5fd');
+      from = e;
+    });
+  }
+
+  // Runa: círculo mágico preso ao chão que dispara depois de um tempo.
+  function spawnRune(u, s, anchor) {
+    const G = T.G;
+    if (!G || !anchor) return;
+    const cfg = T.efCfg(s, 'rune');
+    G.runes = G.runes || [];
+    G.runes.push({
+      x: anchor.x, y: anchor.y, r: Math.max(20, cfg.p),
+      delay: Math.max(0.2, cfg.d), born: G.T,
+      owner: u, team: u.team, s: T.clone(s)
+    });
+    T.fx(anchor.x, anchor.y, '🔮 runa', '#a78bfa');
+  }
+
   // Efeitos de uma habilidade. Buff/debuff caem direto no alvo escolhido e não
   // usam projétil nem alcance. Dano e status ofensivos só funcionam no acerto.
   T.apply = (u, s, primary) => {
@@ -505,8 +606,14 @@
     const ef = s.ef || {};
     const alvo = Object.hasOwn(T.SALVO, s.alvo) ? s.alvo : T.inferAlvo(s);
     const direct = s.cat === 'buff' || s.cat === 'debuff';
+    const mad = (u.madT || 0) > G.T;
     const allies = G.us.filter(x => x.alive && x.team === u.team);
-    const enemies = G.us.filter(x => x.alive && x.team !== u.team);
+    // Loucura inverte o lado hostil: aliados viram alvos das habilidades ofensivas.
+    const enemies = mad
+      ? G.us.filter(x => x.alive && x.team === u.team && x !== u)
+      : G.us.filter(x => x.alive && x.team !== u.team);
+    const isFoe = x => !!(x && x.alive && (mad
+      ? (x.team === u.team && x !== u) : x.team !== u.team));
     const nearest = list => list.length
       ? list.reduce((a, b) => (T.dist(u, a) < T.dist(u, b) ? a : b)) : null;
     const lowAlly = allies.length
@@ -524,13 +631,12 @@
 
     if (hostile) {
       if (s.mode === 'proj') {
-        const picked = primary && primary.alive && primary.team !== u.team ? primary : null;
+        const picked = isFoe(primary) ? primary : null;
         targets = picked ? [picked] : [];
       } else if (s.mode === 'contato') {
         targets = enemies.filter(e => T.dist(u, e) < (s.rad || 70) * (u.areaMult || 1));
       } else {
-        const picked = primary && primary.alive && primary.team !== u.team
-          ? primary : nearest(enemies);
+        const picked = isFoe(primary) ? primary : nearest(enemies);
         targets = picked ? [picked] : [];
       }
       if (ef.area && targets.length) {
@@ -538,28 +644,31 @@
         targets = enemies.filter(e => T.dist(e, center) < (s.rad || 70) * (u.areaMult || 1));
       }
       targets.forEach(e => {
-        if (s.cat === 'dano') T.hit(u, e, s.mult);
+        if (s.cat === 'dano') T.hit(u, e, s.mult, s);
         applyStatus(u, e, s);
-        if (ef.push) pushAway(u, e, Math.abs(T.efCfg(s, 'push').p));
-        if (ef.pull) pullTo(u, e, Math.abs(T.efCfg(s, 'pull').p));
+        if (ef.push && effectRoll(s, 'push', e)) pushAway(u, e, Math.abs(T.efCfg(s, 'push').p));
+        if (ef.pull && effectRoll(s, 'pull', e)) pullTo(u, e, Math.abs(T.efCfg(s, 'pull').p));
+        if (ef.projPush && effectRoll(s, 'projPush', e)) pushAway(u, e, Math.abs(T.efCfg(s, 'projPush').p));
       });
     }
 
     // Ponto de origem das zonas e das criaturas: o alvo atingido, ou o próprio
     // conjurador quando a habilidade não tem alvo ofensivo.
     const anchor = targets[0] || (alvo === 'enemy' ? (nearest(enemies) || u) : u);
+    if (ef.shockChain && effectRoll(s, 'shockChain', anchor)) shockChain(u, s, anchor, enemies);
+    if (ef.rune && effectRoll(s, 'rune', anchor)) spawnRune(u, s, anchor);
     // Vários efeitos viram várias zonas vizinhas, para não ficarem empilhadas
     // umas sobre as outras e todas aplicarem no mesmo instante.
-    fieldKeys.forEach((k, i) => {
-      const n = fieldKeys.length;
+    fieldKeys.filter(k => effectRoll(s, k, anchor)).forEach((k, i, list) => {
+      const n = list.length;
       const a = n > 1 ? (i * Math.PI * 2 / n) : 0;
       const d = n > 1 ? Math.min(28, 16 + 6 * i) : 0;
       T.spawnField(u, s, k, anchor.x + Math.cos(a) * d, anchor.y + Math.sin(a) * d);
     });
     if (fieldKeys.length) unitSfx('field', u, true);
-    if (ef.summon) T.summonCreatures(u, s, anchor.x, anchor.y);
-    objKeys.forEach((k, i) => {
-      const n = objKeys.length;
+    if (ef.summon && effectRoll(s, 'summon', anchor)) T.summonCreatures(u, s, anchor.x, anchor.y);
+    objKeys.filter(k => effectRoll(s, k, anchor)).forEach((k, i, list) => {
+      const n = list.length;
       const a = n > 1 ? (i * Math.PI * 2 / n) : 0;
       const d = n > 1 ? 26 : 0;
       T.spawnObject(u, s, k, anchor.x + Math.cos(a) * d, anchor.y + Math.sin(a) * d);
@@ -586,7 +695,7 @@
     const support = direct && alvo === 'self' ? [u]
       : (ef.area ? allies.filter(a => T.dist(a, anchor) < (s.rad || 70) * (u.areaMult || 1)) : [lowAlly]);
 
-    if (ef.heal && support.length) {
+    if (ef.heal && support.length && effectRoll(s, 'heal', support[0])) {
       const c = T.efCfg(s, 'heal');
       support.forEach(a => {
         let amount = a.hpM * Math.abs(c.p) / 100;
@@ -606,7 +715,7 @@
       });
     }
 
-    if (ef.shield && support.length) {
+    if (ef.shield && support.length && effectRoll(s, 'shield', support[0])) {
       const c = T.efCfg(s, 'shield');
       support.forEach(a => {
         const amount = a.hpM * Math.abs(c.p) / 100;
@@ -652,12 +761,13 @@
     // Debuff funciona no inimigo atual sem exigir alcance ou projétil.
     if (s.cat === 'debuff') {
       if (!target) return -1;
-      const status = ['burn', 'poison', 'bleed', 'curse', 'paralyze', 'slow']
+      const status = ['burn', 'poison', 'bleed', 'curse', 'paralyze', 'slow', 'confuse', 'mad']
         .filter(k => ef[k]);
-      const missing = status.filter(k => ({
-        burn: target.burnT, poison: target.poisonT, bleed: target.bleedT,
-        curse: target.curseT, paralyze: target.paraT, slow: target.slowT
-      })[k] <= G.T).length;
+      const timerOf = {
+        burn: 'burnT', poison: 'poisonT', bleed: 'bleedT', curse: 'curseT',
+        paralyze: 'paraT', slow: 'slowT', confuse: 'confusT', mad: 'madT'
+      };
+      const missing = status.filter(k => (target[timerOf[k]] || 0) <= G.T).length;
       return 44 + s.mult * 6 + missing * 6;
     }
     const fieldKeys = Object.keys(T.FIELD_EF).filter(k => ef[k]);
@@ -1097,11 +1207,15 @@
       (u && u.moveT > now ? 1 + pow(u, 'movePow', 0.40) : 1);
   };
 
-  function ai(u, dt, enemies, allies) {
+  function ai(u, dt, enemies0, allies0) {
     const G = T.G;
     if (!G) return;
     expireOrder(u);
     expireWish(u);
+    // Loucura: o alvo passa a ser o próprio aliado e o grupo inimigo vira "aliados".
+    const mad = (u.madT || 0) > G.T;
+    const enemies = mad ? allies0 : enemies0;
+    const allies = mad ? enemies0 : allies0;
     if (!enemies.length) return;
 
     const pi = T.PI[u.c.p] || {};
@@ -1317,6 +1431,8 @@
 
     if (u.shieldT <= G.T) u.shield = 0;
     if (u.rageT <= G.T) u.rageT = 0;
+    if (u.confusT && u.confusT <= G.T) u.confusT = 0;
+    if (u.madT && u.madT <= G.T) u.madT = 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -2046,8 +2162,14 @@
           G.R = minR;
           G.arenaPhase = 'closed';
           G.arenaClosedAt = G.T;
-          T.logEvent('☠️ Arena fechou! Reabrindo em ' + (T.BAL.reopenDelay || 10) + 's.', 'warn');
-          T.banner('☠️ Arena fechada!', 'warn');
+          // Pressa: cada fechamento reduz 15% do cooldown restante e da recarga futura.
+          (G.us || []).forEach(u => {
+            if (!u || !u.alive) return;
+            u.cdr = Math.max(0.35, (u.cdr || 1) * 0.85);
+            (u.ss || []).forEach(s => { if (s.t > 0) s.t *= 0.85; });
+          });
+          T.logEvent('☠️ Arena fechou! ⚡ Pressa: recargas −15%.', 'warn');
+          T.banner('⚡ Pressa! Recargas −15%', 'warn');
         }
       } else if (phase === 'closed') {
         G.R = minR;
@@ -2228,7 +2350,8 @@
         }
       });
       const r = Math.hypot(u.x, u.y);
-      const max = Math.max(10, G.R - 13);
+      // Sprites grandes (chefe) precisam de folga extra para não vazar da arena.
+      const max = Math.max(10, G.R - Math.max(13, (u.unitR || 22) * 0.55));
       if (r > max) {
         u.x *= max / r;
         u.y *= max / r;
@@ -2274,25 +2397,115 @@
       });
     }
 
+    // Runas: círculos mágicos que disparam depois do atraso combinado.
+    G.runes = (G.runes || []).filter(r => {
+      if (G.T - r.born < r.delay) return true;
+      const foes = G.us.filter(e => e.alive && e.team !== r.team);
+      const s = r.s;
+      T.fx(r.x, r.y, '🔮', '#c4b5fd', 'r2', r.r);
+      foes.forEach(e => {
+        if (Math.hypot(e.x - r.x, e.y - r.y) > r.r) return;
+        if (s) {
+          if (s.cat === 'dano') T.hit(r.owner, e, s.mult, s);
+          applyStatus(r.owner, e, s);
+        } else if (r.owner) T.hit(r.owner, e, 1);
+      });
+      return false;
+    });
+
+    const projectileHit = (p, hit) => {
+      p.seen.push(hit);
+      if (p.s) T.apply(p.a, p.s, hit);
+      else T.hit(p.a, hit, p.m, p.s);
+      if (p.s && p.s.ef && p.s.ef.projPush && effectRoll(p.s, 'projPush', hit)) {
+        pushAway(p.a, hit, Math.abs(T.efCfg(p.s, 'projPush').p));
+      }
+      if (p.seq) seqHit(p.a, p.seq, hit);
+    };
+    const chainTarget = (p, from) => {
+      const list = G.us.filter(e => e.alive && e.team !== p.a.team && p.seen.indexOf(e) < 0 &&
+        Math.hypot(e.x - p.x, e.y - p.y) <= p.chainRadius);
+      if (!list.length) return null;
+      return list.reduce((a, b) =>
+        Math.hypot(a.x - from.x, a.y - from.y) < Math.hypot(b.x - from.x, b.y - from.y) ? a : b);
+    };
+
     G.pr = G.pr.filter(p => {
       p.l -= dt;
       if (p.l <= 0) {
         if (p.seq) seqHit(p.a, p.seq, null);
         return false;
       }
+      if (p.homing > 0) {
+        let tgt = p.tgt && p.tgt.alive && Math.hypot(p.tgt.x - p.x, p.tgt.y - p.y) <= p.homingRange
+          ? p.tgt : null;
+        if (!tgt) {
+          const near = G.us.filter(e => e.alive && e.team !== p.a.team &&
+            Math.hypot(e.x - p.x, e.y - p.y) <= p.homingRange);
+          if (near.length) tgt = near.reduce((a, b) =>
+            Math.hypot(a.x - p.x, a.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? a : b);
+        }
+        if (tgt) {
+          const dx = tgt.x - p.x;
+          const dy = tgt.y - p.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const blend = Math.min(1, dt * p.homing * 6);
+          let vx = p.vx * (1 - blend) + dx / d * blend;
+          let vy = p.vy * (1 - blend) + dy / d * blend;
+          const l = Math.hypot(vx, vy) || 1;
+          p.vx = vx / l; p.vy = vy / l;
+          p.tgt = tgt;
+        }
+      }
+      const px = p.x;
+      const py = p.y;
       p.x += p.vx * p.v * dt;
       p.y += p.vy * p.v * dt;
       const wall = (G.objs || []).find(o => o.type === 'wall' && o.hp > 0 && Math.hypot(p.x - o.x, p.y - o.y) < o.r + 4);
       if (wall) {
         wall.hp -= Math.max(10, (p.a ? p.a.atk : 20) * 0.35);
         T.fx(p.x, p.y, '🧱', '#cbd5e1');
+        if (p.bouncesLeft > 0) {
+          let nx = p.x - wall.x;
+          let ny = p.y - wall.y;
+          const nl = Math.hypot(nx, ny) || 1;
+          nx /= nl; ny /= nl;
+          const dot = p.vx * nx + p.vy * ny;
+          p.vx -= 2 * dot * nx;
+          p.vy -= 2 * dot * ny;
+          p.x = px + nx * 3;
+          p.y = py + ny * 3;
+          p.bouncesLeft--;
+          return true;
+        }
         if (p.seq) seqHit(p.a, p.seq, null);
         return false;
       }
-      const hit = G.us.find(e => e.alive && e.team !== p.a.team && T.dist(p, e) < 12);
+      const hit = G.us.find(e => e.alive && e.team !== p.a.team &&
+        p.seen.indexOf(e) < 0 && T.dist(p, e) < 12);
       if (hit) {
-        if (p.s) T.apply(p.a, p.s, hit);
-        else T.hit(p.a, hit, p.m);
+        projectileHit(p, hit);
+        if (p.chainLeft > 0) {
+          p.chainLeft--;
+          const next = chainTarget(p, hit);
+          if (next) {
+            const dx = next.x - p.x;
+            const dy = next.y - p.y;
+            const d = Math.hypot(dx, dy) || 1;
+            p.vx = dx / d; p.vy = dy / d;
+            p.l = Math.max(p.l, p.chainRadius / p.v);
+            T.fx(p.x, p.y, '', '#a78bfa', 'line', next.x, next.y);
+            if (p.l > 0) return true;
+          }
+        }
+        if (p.pierceLeft > 0) {
+          p.pierceLeft--;
+          if (Number.isFinite(p.pierceLeft) && p.pierceLeft <= 0) {
+            if (p.seq) seqHit(p.a, p.seq, hit);
+            return false;
+          }
+          return true;
+        }
         if (p.seq) seqHit(p.a, p.seq, hit);
         return false;
       }
@@ -2368,15 +2581,21 @@
 
   // Mantém o ponto dentro do setor do time e dentro da arena (com folga para
   // o sprite não vazar pela borda).
-  T.clampToZone = (x, y, team, G) => {
+  T.clampToZone = (x, y, team, G, u) => {
     const n = Math.max(1, (G && G.nT) || 1);
     const z = T.teamZone(team, n);
-    const max = Math.max(16, ((G && G.R) || T.BAL.arenaMax) * 0.86);
+    const margin = u && u.unitR ? u.unitR * 0.55 : 0;
+    const max = Math.max(16, ((G && G.R) || T.BAL.arenaMax) * 0.86 - margin);
     let r = Math.hypot(x, y);
     if (r <= 1e-6) return { x: 0, y: 0 };
     if (r > max) {
       const k = max / r;
       x *= k; y *= k; r = max;
+    }
+    // No posicionamento o chefe não é preso ao setor do time: ele pode ficar
+    // no centro ou em qualquer ponto da arena, como pede o modo de chefe.
+    if (u && (u.isBoss || u.bossSolo) && G && G.phase === 'prep') {
+      return { x, y };
     }
     const lim = z.half * 0.94;
     const diff = Math.max(-lim, Math.min(lim, wrapPi(Math.atan2(y, x) - z.base)));
@@ -2448,7 +2667,8 @@
       return;
     }
 
-    const roster = (T.RO || []).filter(c => !T.isCreature(c) && !T.isBoss(c) && T.canUseChamp(c));
+    // Inimigos de preenchimento podem usar o roster seed; o jogador, não.
+    const roster = (T.RO || []).filter(c => T.canBattleChamp(c));
     // Inimigos "gerados" sempre recebem uma distribuição própria de atributos,
     // com altos e baixos, sem mexer na build que o jogador montou.
     const makeFoe = () => {
@@ -2525,8 +2745,8 @@
           u.isBoss = true;
           u.bossEvo = evo;
           u.bossSolo = solo;
-          u.bossScale = solo ? 2.4 : 2.1;
-          u.unitR = solo ? 48 : 42;
+          u.bossScale = solo ? (BC.soloScale || 1.9) : (BC.miniScale || 1.55);
+          u.unitR = solo ? (BC.soloR || 38) : (BC.miniR || 34);
           u.hpM = Math.round(hpBase * hpMult);
           u.hp = u.hpM;
           u.atk = Math.max(1, u.atk * power * atkMult);
@@ -2596,6 +2816,7 @@
       boxes: [],
       haz: [],
       objs: [],
+      runes: [],
       spawnQ: [],
       phase: 'prep',
       prepLeft: T.BAL.prepTime,

@@ -4,13 +4,13 @@
 (function (T) {
   'use strict';
 
-  const SCREENS = ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'];
+  const SCREENS = ['home', 'help', 'menu', 'ed', 'edform', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'];
   const ROUTE = {
-    home: 'home', help: 'help', menu: 'menu', ed: 'ed', g: 'g',
+    home: 'home', help: 'help', menu: 'menu', ed: 'ed', edform: 'fichas', g: 'g',
     hist: 'aventura', hrogue: 'roguelike', hchefe: 'chefe', hsurv: 'sobrevivencia', hloja: 'loja', hcolecao: 'colecao', pvp: 'pvp'
   };
   const SCREEN = {
-    home: 'home', help: 'help', menu: 'menu', ed: 'ed', g: 'g',
+    home: 'home', help: 'help', menu: 'menu', ed: 'ed', edform: 'edform', fichas: 'edform', g: 'g',
     aventura: 'hist', hist: 'hist', roguelike: 'hrogue', hrogue: 'hrogue', chefe: 'hchefe', hchefe: 'hchefe', sobrevivencia: 'hsurv', hsurv: 'hsurv', loja: 'hloja', colecao: 'hcolecao', pvp: 'pvp'
   };
 
@@ -67,6 +67,7 @@
     }
     T.show(screen);
     if (screen === 'menu' && T.renderMenu && !opts.noRender) T.renderMenu();
+    if ((screen === 'ed' || screen === 'edform') && T.renderEditor && !opts.noRender) T.renderEditor();
     updateBackButton();
     onApply.slice().forEach(fn => {
       try { fn(screen, prev, opts); } catch (err) { console.error('nav onApply falhou', err); }
@@ -76,7 +77,7 @@
   function go(screen, opts) {
     opts = opts || {};
     if (SCREENS.indexOf(screen) < 0) return;
-    if (screen === 'ed' && !(T.user && T.user.admin)) {
+    if (screen === 'edform' && !(T.user && T.user.admin)) {
       T.toast && T.toast('Apenas o dono pode usar o criador de fichas.', 'warn');
       screen = 'home';
       opts.replace = true;
@@ -127,7 +128,7 @@
       return;
     }
     let screen = screenFromHash(hash);
-    if (screen === 'ed' && !(T.user && T.user.admin)) {
+    if (screen === 'edform' && !(T.user && T.user.admin)) {
       T.toast && T.toast('Apenas o dono pode usar o criador de fichas.', 'warn');
       screen = 'home';
       writeUrl(hashFor('home'), true);

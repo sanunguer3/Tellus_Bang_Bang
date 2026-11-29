@@ -51,7 +51,8 @@
   const notLegacy = c => !legacyName(c && c.n);
 
   // Campeões seed/filler (64 combos tipo×função) existem só para preencher
-  // espaço. Apenas o dono do jogo pode vê-los, comprá-los ou usá-los.
+  // espaço nos combates. Não aparecem em menu, loja, coleção, criação nem
+  // seleção — nem para o dono.
   T.isGameOwner = () => !!(T.user && T.user.admin);
   const seedIds = () => {
     if (T._seedIds) return T._seedIds;
@@ -64,7 +65,10 @@
     if (c.id && seedIds().has(c.id)) return true;
     return typeof c.id === 'string' && c.id.indexOf('seed_') === 0;
   };
-  T.canUseChamp = c => T.isGameOwner() || !T.isSeedChamp(c);
+  // Uso em UI/seleção: filler nunca é visível, nem para o dono.
+  T.canUseChamp = c => !T.isSeedChamp(c);
+  // Pool de inimigos gerados: usa também os fillers, que só existem em luta.
+  T.canBattleChamp = c => !T.isCreature(c) && !T.isBoss(c);
 
   function defaults() {
     return T.BANK
@@ -841,7 +845,7 @@
   };
 
   T.show = id => {
-    ['home', 'help', 'menu', 'ed', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'].forEach(name => {
+    ['home', 'help', 'menu', 'ed', 'edform', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'].forEach(name => {
       const el = T.$('#' + name);
       if (!el) return;
       el.style.display = name === id ? ((name === 'home' || name === 'g') ? 'flex' : 'block') : 'none';

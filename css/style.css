@@ -297,9 +297,11 @@ input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
 
 @keyframes float { 50% { transform: translateY(-8px) rotate(-6deg); } }
 
-#help, #menu, #ed, #hist, #hrogue, #hchefe, #hsurv, #hloja, #hcolecao {
+#help, #menu, #ed, #edform, #hist, #hrogue, #hchefe, #hsurv, #hloja, #hcolecao, #pvp {
   flex: 1;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 14px;
 }
 #help { max-width: 900px; width: 100%; margin: 0 auto; }
@@ -474,8 +476,17 @@ input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
   color: var(--mut);
 }
 .fm.stats { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
-.fm.skills { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.fm.skills { grid-template-columns: 1fr; gap: 6px; }
+.fm.mods { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
 .card.stat, .card.skill { cursor: default; font-size: 13px; }
+.card.mod {
+  cursor: default;
+  font-size: 12px;
+  border-left: 3px solid var(--ac);
+  background: color-mix(in srgb, var(--ac) 7%, var(--card));
+}
+.card.mod label { color: var(--fg); }
+.card.mod b { color: var(--ac); letter-spacing: .04em; text-transform: uppercase; }
 .card.stat b { padding-right: 0; }
 .card.skill label { color: var(--fg); }
 .card.skill small[data-pv] { display: block; margin: 6px 0; line-height: 1.45; }
@@ -574,7 +585,38 @@ input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
 .chip.nerf { color: var(--danger); border-color: rgba(248, 113, 113, .55); }
 .chip.nerf:empty { display: none; }
 
-.card.skill { padding: 9px; }
+.card.skill { padding: 0; overflow: hidden; }
+.card.skill.sk-open { border-color: color-mix(in srgb, var(--ac) 60%, var(--bd)); }
+.card.skill:hover { transform: none; }
+.sk-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.sk-toggle:hover, .sk-toggle:focus-visible {
+  background: color-mix(in srgb, var(--ac) 10%, transparent);
+}
+.sk-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.sk-cost { flex: none; font-size: 11px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.sk-chev { flex: none; color: var(--ac); font-size: 11px; }
+.sk-body { padding: 0 10px 10px; }
+.sk-body[hidden] { display: none; }
 .sk-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .sk-head b { padding-right: 0; }
 .sk-head button { margin-left: auto; }
@@ -633,7 +675,122 @@ input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
   align-items: end;
 }
 .ef-row-cfg label { font-size: 11px; color: var(--mut); display: grid; gap: 3px; }
-.ef-row-cfg input { width: 100%; }
+.ef-row-cfg input,
+.ef-row-cfg select {
+  width: 100%;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--card) 82%, var(--bg));
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+}
+.ef-row-cfg input:focus,
+.ef-row-cfg select:focus,
+.card.mod input:focus {
+  outline: none;
+  border-color: var(--ac);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 20%, transparent);
+}
+.ef-row { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 8%, transparent); }
+.ef-row:focus-within { border-color: var(--ac); box-shadow: 0 0 12px color-mix(in srgb, var(--ac) 24%, transparent); }
+#ed-mod-h { color: var(--ac); }
+.ed-card-sk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  max-width: 260px;
+}
+.ed-card-sk .chip {
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Criador de fichas: navegação e prévia sempre à mão. */
+#edform > .edform-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 6px 0;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+#edform > .edform-nav #saddNavCount {
+  margin-left: -4px;
+  white-space: nowrap;
+}
+#edform .ed-skillbar {
+  position: sticky;
+  top: 42px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin: 8px 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ac) 35%, var(--bd));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 94%, var(--bg));
+  box-shadow: 0 6px 18px rgba(0,0,0,.18);
+}
+.ed-skill-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+.ed-skill-jump button {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--ac) 35%, var(--bd));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 92%, var(--bg));
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ed-skill-jump button:hover,
+.ed-skill-jump button:focus-visible {
+  border-color: var(--ac);
+  background: color-mix(in srgb, var(--ac) 16%, var(--card));
+}
+.card.skill.sk-focus {
+  animation: sk-flash 1.2s ease-out;
+}
+@keyframes sk-flash {
+  0%, 100% { box-shadow: none; }
+  25%, 65% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 55%, transparent); }
+}
+#edform .ed-top {
+  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  gap: 12px;
+}
+#edform .ed-prev {
+  position: sticky;
+  top: 52px;
+  max-height: calc(100dvh - 70px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#edform .ed-sec {
+  grid-column: 2;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 82%, var(--bg));
+}
+#edform .sec-h { border-bottom-color: color-mix(in srgb, var(--ac) 38%, var(--bd)); }
+#edform .sec-h h2 { color: var(--ac); }
 .ef-picker {
   border: 1px solid var(--ac);
   border-radius: 8px;

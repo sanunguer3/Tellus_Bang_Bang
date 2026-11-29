@@ -46,12 +46,13 @@
       ? (c.shiny ? { k: c.shiny, hue: c.shiny === 'aleatoria' ? Math.floor(Math.random() * 360) : (c.histHue || 0) } : null)
       : (T.rollShiny ? T.rollShiny(c) : null);
     const isBoss = T.isBoss(c);
+    const BC = T.BOSS || {};
     return {
       c,
       kind: isBoss ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao',
       isBoss,
-      bossScale: isBoss ? 2.2 : 1,
-      unitR: isBoss ? 44 : 22,
+      bossScale: isBoss ? (BC.soloScale || 1.9) : 1,
+      unitR: isBoss ? (BC.soloR || 38) : 22,
       team,
       shiny: sh ? sh.k : '',
       shinyHue: sh ? sh.hue : 0,
@@ -106,6 +107,8 @@
       bleedD: 0,
       curseT: 0,
       paraT: 0,
+      confusT: 0,
+      madT: 0,
       shield: 0,
       shieldT: 0,
       rageT: 0,

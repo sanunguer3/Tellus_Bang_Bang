@@ -79,8 +79,18 @@
     spike: '🌵 Espinhos no cenário', hex: '🌑 Maldição local',
     venom: '☠️ Veneno no cenário', mire: '🕳️ Atoleiro',
     siphon: '🩸 Dreno de vida', vortex: '🌀 Vórtice de sucção',
-    wall: '🧱 Barreira', trap: '💣 Armadilha', totem: '🗿 Totem'
+    wall: '🧱 Barreira', trap: '💣 Armadilha', totem: '🗿 Totem',
+    pierce: '➶️ Perfuração', bounce: '🔁 Ricochete', homing: '🎯 Teleguiação',
+    projPush: '💨 Projétil empurrão', chain: '⚡ Corrente de projéteis',
+    shockChain: '🌩️ Choque em cadeia', rune: '🔮 Runa',
+    confuse: '😵 Confusão', mad: '🤪 Loucura', critFx: '💥 Crítico especial'
   };
+  // Modos especiais de alguns efeitos. O valor fica em `efv[chave].mode`.
+  T.EFMODE = {
+    shockChain: { quantidade: '📊 Número de inimigos', distancia: '📏 Distância' },
+    critFx: { dano: '⚔️ Dano', chamas: '🔥 Chamas', veneno: '☠️ Veneno', paralise: '⚡ Paralisia' }
+  };
+  T.CMODS = { hp: 'Vida', atk: 'Ataque', spd: 'Velocidade', dod: 'Esquiva', crit: 'Crítico', obe: 'Obediência' };
   // Efeitos de cenário reaproveitam os perigos das arenas. A chave do efeito é
   // diferente da chave do perigo para que `ice` possa usar o tipo `slow`.
   T.FIELD_EF = {
@@ -258,7 +268,47 @@
     totem: em('objeto',
       'Cria um totem destrutível que aplica efeito periódico em aliados próximos (cura) ou inimigos (dano) conforme o alvo da habilidade.',
       'Força é o raio de alcance do totem; duração é o tempo que ele fica ativo.',
-      { d: 8, p: 70, min: 30, max: 140, step: 5, unit: 'px de raio' })
+      { d: 8, p: 70, min: 30, max: 140, step: 5, unit: 'px de raio' }),
+    pierce: em('mecanico',
+      'O projétil atravessa inimigos e só some ao bater em paredes ou sair da arena.',
+      'Força é o limite de inimigos atravessados; 0 = atravessa todos.',
+      { p: 0, min: 0, max: 12, step: 1, unit: 'alvos (0 = todos)' }),
+    bounce: em('mecanico',
+      'O projétil ricocheteia nas paredes, mas some ao acertar um inimigo.',
+      'Força é o número máximo de quicadas na parede.',
+      { p: 3, min: 1, max: 10, step: 1, unit: 'quicadas' }),
+    homing: em('mecanico',
+      'O projétil vira suavemente em direção ao alvo. Valores baixos dão uma leve guia.',
+      'Força é a intensidade da guia; duração é o raio de procura em pixels.',
+      { d: 260, p: 35, min: 0, max: 100, step: 5, unit: '% de guia' }),
+    projPush: em('mecanico',
+      'Ao acertar, o projétil empurra o inimigo e trava o movimento dele por um instante.',
+      'Força multiplica o empurrão padrão.',
+      { p: 1.2, min: 0.5, max: 3, step: 0.1, unit: '×' }),
+    chain: em('mecanico',
+      'O projétil salta de inimigo em inimigo até acabar o número de alvos.',
+      'Força é o número de inimigos; duração é o raio do salto em pixels.',
+      { d: 150, p: 3, min: 2, max: 8, step: 1, unit: 'inimigos' }),
+    shockChain: em('mecanico',
+      'Um choque electrocuta vários inimigos em sequência, com linhas de energia entre eles.',
+      'Força é o número de inimigos ou o raio; duração é o raio quando o modo é por distância.',
+      { d: 3, p: 160, min: 1, max: 400, step: 5, unit: 'alvos / px', mode: 'shockChain' }),
+    rune: em('mecanico',
+      'Desenha um círculo mágico sob o oponente que só dispara depois de alguns segundos.',
+      'Duração é o atraso do disparo; força é o raio do círculo.',
+      { d: 2, p: 55, min: 20, max: 160, step: 5, unit: 'px de raio' }),
+    confuse: em('negativo',
+      'O inimigo fica confuso e acaba batendo em si mesmo durante a confusão.',
+      'Duração em segundos; a chance é configurada no próprio efeito.',
+      { d: 4, unit: 's' }),
+    mad: em('negativo',
+      'O inimigo enlouquece, corre até os aliados e ataca o próprio time.',
+      'Duração em segundos; a chance é configurada no próprio efeito.',
+      { d: 5, unit: 's' }),
+    critFx: em('mecanico',
+      'Dá ao crítico desta habilidade um resultado especial: dano maior, chamas, veneno ou paralisia.',
+      'Força é a chance do crítico especial; duração é o dano em % (200 = dobro).',
+      { d: 200, p: 100, min: 0, max: 100, step: 5, unit: '% de chance', mode: 'critFx' })
   };
 
   T.efDesc = key => (T.EFMETA[key] || {}).desc || '';
@@ -290,14 +340,23 @@
   // usam os números escolhidos pelo jogador.
   T.efCfg = (s, key) => {
     const meta = T.EFMETA[key];
-    if (!meta) return { d: 0, p: 0, legacy: false };
+    if (!meta) return { d: 0, p: 0, c: 100, legacy: false };
     const def = T.efDefault(key);
     const raw = s && s.efv && s.efv[key];
+    const extra = {
+      mode: meta.mode ? (T.EFMODE[meta.mode] || {})[raw && raw.mode] ? raw.mode : Object.keys(T.EFMODE[meta.mode] || {})[0] : '',
+      stat: raw && T.CMODS[raw.stat] ? raw.stat : ''
+    };
     if (raw && typeof raw === 'object' &&
-        (Object.hasOwn(raw, 'd') || Object.hasOwn(raw, 'p'))) {
-      const d = raw.d == null ? def.d : T.clamp(+raw.d || 0, 0, 60);
-      const p = raw.p == null ? def.p : T.clamp(+raw.p || 0, meta.min, meta.max);
-      return { d, p, legacy: false };
+        (Object.hasOwn(raw, 'd') || Object.hasOwn(raw, 'p') || Object.hasOwn(raw, 'c'))) {
+      const finite = (v, fallback) => {
+        const n = +v;
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const d = raw.d == null ? def.d : finite(raw.d, def.d || 0);
+      const p = raw.p == null ? def.p : finite(raw.p, def.p || 0);
+      const c = raw.c == null ? 100 : finite(raw.c, 100);
+      return Object.assign({ d, p, c, legacy: false }, extra);
     }
     const m = Math.max(0.5, Math.min(+(s && s.mult) || 1, 8));
     const scale = 0.7 + 0.3 * Math.min(m, 2.5);
@@ -317,7 +376,7 @@
     else if (key === 'curse' || key === 'slow' || key === 'rage') p = def.p;
     if (s && s.cat === 'debuff' && key === 'slow' && !s.efv) d = 3 * m;
     if (s && s.cat === 'buff' && key === 'power' && !s.efv) { d = 5 * m; p = 30; }
-    return { d, p, legacy: true };
+    return Object.assign({ d, p, c: 100, legacy: true }, extra);
   };
   T.efText = (key, cfg) => {
     const meta = T.EFMETA[key];
@@ -360,9 +419,20 @@
       vortex: `Vórtice de sucção: raio ${p}, puxa por ${d}s.`,
       wall: `Barreira: tamanho ${p}, dura ${d}s. Bloqueia movimento e projéteis.`,
       trap: `Armadilha: raio ${p}, armada por ${d}s. Explode ao pisar.`,
-      totem: `Totem: raio ${p}, dura ${d}s. Efeito periódico na área.`
+      totem: `Totem: raio ${p}, dura ${d}s. Efeito periódico na área.`,
+      pierce: p > 0 ? `Atravessa até ${p} inimigo(s); some em paredes.` : 'Atravessa inimigos sem limite; some em paredes.',
+      bounce: `Ricocheteia em paredes até ${Math.round(c.p)} vez(es); some no inimigo.`,
+      homing: `Projétil teleguiado com ${Math.round(c.p)}% de intensidade (alcance ${Math.round(c.d)}px).`,
+      projPush: `Projétil empurra o alvo com força ${(c.p || 0).toFixed(1)}×.`,
+      chain: `Salta entre ${Math.round(c.p)} inimigos em até ${Math.round(c.d)}px.`,
+      shockChain: `Choque em ${c.mode === 'distancia' ? 'raio de ' + Math.round(c.p) + 'px' : Math.round(c.p) + ' inimigo(s)'}.`,
+      rune: `Runa sob o alvo: raio ${Math.round(c.p)}, dispara em ${(c.d || 0).toFixed(1)}s.`,
+      confuse: `Confunde o alvo por ${d}s: ele bate em si mesmo.`,
+      mad: `Enlouquece o alvo por ${d}s: ele ataca os próprios aliados.`,
+      critFx: `Crítico especial: ${T.EFMODE.critFx[c.mode] || 'dano'} com ${Math.round(c.p)}% de chance (${Math.round(c.d)}% de força).`
     };
-    return texts[key] || meta.desc;
+    const text = texts[key] || meta.desc;
+    return c.c < 100 ? text + ` Chance: ${Math.round(c.c)}%.` : text;
   };
 
   T.ST = ['hp', 'atk', 'spd', 'dod', 'crit', 'obe'];
@@ -475,7 +545,9 @@
     guard: ['🔰', 'Guarda', '#38bdf8'],
     power: ['💥', 'Impulso', '#38bdf8'],
     regen: ['💚', 'Regeneração', '#86efac'],
-    cleanse: ['✨', 'Purificação', '#c4b5fd']
+    cleanse: ['✨', 'Purificação', '#c4b5fd'],
+    confuse: ['😵', 'Confusão', '#f0abfc'],
+    mad: ['🤪', 'Loucura', '#f472b6']
   };
   T.ORD = {
     def: '🛡 Defender', ret: '↩ Recuar', atk: '⚔ Atacar',
@@ -593,7 +665,13 @@
     powerSpd: 0.04,
     maxEvo: 20,
     startSkills: 2,
-    maxSkills: 8
+    maxSkills: 8,
+    // Tamanho visual/corporal em uma única fonte (evita chefe gigante com
+    // área de toque pequena e escalas diferentes entre preview e batalha).
+    soloScale: 1.9,
+    miniScale: 1.55,
+    soloR: 38,
+    miniR: 34
   };
 
   // Recompensas dos modos dentro da história. Sobrevivência dá pouco e sempre;
@@ -741,7 +819,7 @@
   T.clampSkill = s => {
     if (!s || typeof s !== 'object') return s;
     const ti = T.TIER[s.tier] || T.TIER.normal;
-    s.n = String(s.n || ti.n).slice(0, 12);
+    s.n = String(s.n || ti.n);
     const R = T.SKILL_RANGE;
     s.cat = Object.hasOwn(T.SCAT, s.cat) ? s.cat : 'dano';
     const isDmg = s.cat === 'dano';
@@ -777,12 +855,22 @@
       const meta = T.EFMETA[k];
       const given = rawEfv[k];
       if (!given || typeof given !== 'object' ||
-          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p'))) return;
+          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p') && !Object.hasOwn(given, 'c'))) return;
       const cfg = T.efCfg({ ef: s.ef, efv: rawEfv, mult: s.mult, cat: s.cat }, k);
-      s.efv[k] = {
-        d: meta.d == null ? 0 : T.clamp(cfg.d, 0, 60),
-        p: meta.p == null ? 0 : T.clamp(cfg.p, meta.min, meta.max)
+      const finite = (v, fallback) => {
+        const n = +v;
+        return Number.isFinite(n) ? n : fallback;
       };
+      const out = {
+        d: finite(cfg.d, 0),
+        p: finite(cfg.p, 0),
+        c: finite(cfg.c, 100)
+      };
+      if (meta.mode && T.EFMODE[meta.mode] && Object.hasOwn(T.EFMODE[meta.mode], cfg.mode)) {
+        out.mode = cfg.mode;
+      }
+      if (cfg.stat && T.CMODS[cfg.stat]) out.stat = cfg.stat;
+      s.efv[k] = out;
     });
     // Sem configuração explícita, mantém o fallback dos campeões antigos.
     if (!Object.keys(s.efv).length) delete s.efv;
@@ -889,9 +977,11 @@
 
   T.stv = (c, k) => {
     const up = (c && c.up) || {};
-    if (k === 'hp') return Math.max(1, T.BAL.hpBase + T.BAL.hpPer * (up.hp || 0));
-    if (k === 'atk') return Math.max(1, T.BAL.atkBase + T.BAL.atkPer * (up.atk || 0));
-    return Math.max(0, Math.min(T.statCap(c), 1 + 3 * (up[k] || 0)));
+    const mod = (Array.isArray(c && c.mods) ? c.mods : []).reduce((n, m) =>
+      n + (m && m.stat === k ? T.num(m.amount, 0) : 0), 0);
+    if (k === 'hp') return Math.max(1, T.BAL.hpBase + T.BAL.hpPer * (up.hp || 0) + mod);
+    if (k === 'atk') return Math.max(1, T.BAL.atkBase + T.BAL.atkPer * (up.atk || 0) + mod);
+    return Math.max(0, Math.min(T.statCap(c), 1 + 3 * (up[k] || 0) + mod));
   };
 
   // Distribuição usada quando um campeão é "gerado": distribui pontos positivos
@@ -961,12 +1051,16 @@
       Object.assign(s, T.clone(T.KM[legacy] || T.KM.area));
       delete s.k;
     }
-    s.n = String(s.n || (legacy && T.SKN[legacy] ? T.SKN[legacy].split(' ')[1] : '') || 'Habilidade').slice(0, 12);
+    s.n = String(s.n || (legacy && T.SKN[legacy] ? T.SKN[legacy].split(' ')[1] : '') || 'Habilidade');
     return T.clampSkill(s);
   };
 
   T.norm = c => {
     c.up = c.up && typeof c.up === 'object' ? c.up : {};
+    c.mods = Array.isArray(c.mods) ? c.mods.filter(m => m && T.CMODS[m.stat]).slice(0, 6).map(m => {
+      const lim = m.stat === 'hp' ? 500 : m.stat === 'atk' ? 100 : 75;
+      return { stat: m.stat, amount: T.clamp(Math.round(T.num(m.amount, 0)), -lim, lim) };
+    }) : [];
     let list = Array.isArray(c.sks) ? c.sks.slice() : [];
     if (!list.length && c.sk && T.SKN[c.sk]) {
       list = [{ n: T.SKN[c.sk].split(' ')[1], k: c.sk, cd: T.SKC[c.sk] || 7, sprite: '' }];
@@ -989,14 +1083,20 @@
       c.bossEvo = Math.max(0, Math.min(20, Math.round(T.num(c.bossEvo, 0))));
       return c;
     }
-    c.sks = T.TIERS.map(tier => {
-      const idx = list.findIndex(s => s.tier === tier);
-      const found = idx >= 0 ? list.splice(idx, 1)[0] : list.shift();
-      if (found) found.tier = tier;
-      const out = found ? T.normSkill(found) : T.mkSkill(tier, c);
+    const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
+    if (!list.length) list = T.TIERS.map(tier => T.mkSkill(tier, c));
+    c.sks = list.slice(0, maxSk).map((s, i) => {
+      const tier = s.tier && (T.TIERS.indexOf(s.tier) >= 0 || s.tier === 'ultimate')
+        ? s.tier : (T.TIERS[i] || 'ultimate');
+      s.tier = tier;
+      const out = T.normSkill(s) || s;
       out.tier = tier;
       return T.clampSkill(out);
     });
+    while (c.sks.length < 3) {
+      const tier = T.TIERS[c.sks.length] || 'ultimate';
+      c.sks.push(T.clampSkill(T.mkSkill(tier, c)));
+    }
     return c;
   };
 
@@ -1024,6 +1124,8 @@
     if (u.stealT > now) out.push('drain');
     if (u.drT > now) out.push('guard');
     if (u.regenT > now) out.push('regen');
+    if (u.confusT > now) out.push('confuse');
+    if (u.madT > now) out.push('mad');
     return out;
   };
 })(window.TBB = window.TBB || {});

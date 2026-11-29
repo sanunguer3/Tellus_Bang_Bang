@@ -170,6 +170,13 @@
             try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
           }
         }
+      } else if (u.isBoss && T.G.phase === 'prep') {
+        // O chefe também pode ser posicionado antes da luta.
+        drag = { u, id: e.pointerId, dx: u.x - p.x, dy: u.y - p.y, boss: true };
+        if (cv.setPointerCapture) {
+          try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        }
+        e.preventDefault();
       } else if (T.G.phase === 'fight') {
         T.cmd('foc', u);
       }
@@ -193,10 +200,15 @@
       const p = toArena(e);
       p.x += drag.dx || 0;
       p.y += drag.dy || 0;
-      // O campeão só pode ficar no setor do seu time e dentro da arena.
-      const q = T.clampToZone(p.x, p.y, drag.u.team, T.G);
+      // O campeão só pode ficar no setor do seu time e dentro da arena;
+      // o chefe é livre no posicionamento da batalha de chefe.
+      const q = T.clampToZone(p.x, p.y, drag.u.team, T.G, drag.u);
       drag.u.x = q.x;
       drag.u.y = q.y;
+      if (drag.boss && drag.u.bossHome) {
+        drag.u.bossHome.x = q.x;
+        drag.u.bossHome.y = q.y;
+      }
       e.preventDefault();
     });
 
@@ -266,7 +278,9 @@
   bind('#thm', () => T.cycleTheme());
   bind('#hb', () => T.go('menu'));
   bind('#hstory', () => T.openHistory());
-  bind('#hc', () => T.openEditor(0));
+  bind('#hc', () => T.go('ed'));
+  bind('#efback', () => T.go('ed'));
+  bind('#efmenu', () => T.goHome());
   bind('#hh', () => T.openHelp());
   bind('#mh', () => T.openHelp());
   bind('#h2h', () => T.goHome());

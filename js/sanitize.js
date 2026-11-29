@@ -24,7 +24,7 @@
     const mode = (cat === 'buff' || cat === 'debuff') ? '' :
       (Object.hasOwn(T.SMODE, base.mode) ? base.mode : '');
     const o = {
-      n: cl(base.n).slice(0, 12) || ti.n,
+      n: cl(base.n) || ti.n,
       cat,
       mode,
       alvo: Object.hasOwn(T.SALVO, base.alvo) ? base.alvo : T.inferAlvo(base),
@@ -54,13 +54,22 @@
       o.ef[ef] = 1;
       const given = base.efv && base.efv[ef];
       if (!given || typeof given !== 'object' ||
-          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p'))) return;
+          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p') && !Object.hasOwn(given, 'c'))) return;
       const meta = T.EFMETA[ef];
       const cfg = T.efCfg(base, ef);
-      o.efv[ef] = {
-        d: meta.d == null ? 0 : num(cfg.d, 0, 60, meta.d || 0),
-        p: meta.p == null ? 0 : num(cfg.p, meta.min, meta.max, meta.p || 0)
+      const finite = (v, fallback) => {
+        const n = +v;
+        return Number.isFinite(n) ? n : fallback;
       };
+      o.efv[ef] = {
+        d: finite(cfg.d, 0),
+        p: finite(cfg.p, 0),
+        c: finite(given.c == null ? 100 : given.c, 100)
+      };
+      if (meta.mode && T.EFMODE[meta.mode] && Object.hasOwn(T.EFMODE[meta.mode], cfg.mode)) {
+        o.efv[ef].mode = cfg.mode;
+      }
+      if (T.CMODS[cfg.stat]) o.efv[ef].stat = cfg.stat;
     });
     if (!Object.keys(o.efv).length) delete o.efv;
     if (typeof base.castSprite === 'string' && base.castSprite.length <= MAXIMG && OKIMG.test(base.castSprite)) {
@@ -84,7 +93,7 @@
       };
 
       const c = {
-        n: cl(x.n).trim().slice(0, 12),
+        n: cl(x.n).trim(),
         t: k(T.TN, x.t, 'neutro'),
         f: k(T.FN, x.f, 'outro'),
         r: k(T.RN, x.r, 'comum'),
@@ -99,6 +108,7 @@
         id: String(x.id || ''),
         dono: String(x.dono || ''),
         up: {},
+        mods: [],
         sks: []
       };
       if (!c.n) return null;
@@ -107,6 +117,13 @@
       T.ST.forEach(stat => {
         c.up[stat] = Math.min(T.UPMAX, Math.max(T.UPMIN, Math.floor(+rawUp[stat] || 0)));
       });
+      if (Array.isArray(x.mods)) {
+        c.mods = x.mods.filter(m => m && T.CMODS[m.stat]).slice(0, 6).map(m => ({
+          stat: m.stat,
+          amount: num(m.amount, m.stat === 'hp' ? -500 : m.stat === 'atk' ? -100 : -75,
+            m.stat === 'hp' ? 500 : m.stat === 'atk' ? 100 : 75, 0)
+        }));
+      }
       // XP importada acima do necessário já converte em níveis.
       if (c.lvl < T.LVLMAX && c.xp >= T.xpNeed(c.lvl)) T.addXp(c, 0);
       if (!c.livre) {
@@ -143,12 +160,24 @@
         while (c.sks.length < 2) c.sks.push(sanSkill(null, c.sks.length ? 'media' : 'normal'));
         if (c.sks.length > maxSk) c.sks = c.sks.slice(0, maxSk);
       } else {
-        raw = raw.slice(0, 3);
-        c.sks = T.TIERS.map(tier => {
-          const idx = raw.findIndex(s => s.tier === tier);
-          const found = idx >= 0 ? raw.splice(idx, 1)[0] : raw.shift();
-          return sanSkill(found, tier);
+        // Campeões normais também podem ter 3 a 8 habilidades. Preserva as
+        // três primeiras na ordem clássica (normal/média/ultimate) e mantém
+        // as extras em vez de descartá-las ao salvar/carregar a ficha.
+        const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
+        raw = raw.slice(0, maxSk);
+        const picked = [];
+        T.TIERS.forEach(tier => {
+          const idx = raw.findIndex(s => s && s.tier === tier);
+          picked.push({ s: idx >= 0 ? raw.splice(idx, 1)[0] : raw.shift(), tier });
         });
+        raw.forEach(s => {
+          const tier = s && s.tier && (T.TIERS.indexOf(s.tier) >= 0 || s.tier === 'ultimate')
+            ? s.tier : 'ultimate';
+          picked.push({ s, tier });
+        });
+        c.sks = picked.slice(0, maxSk).map(x => sanSkill(x.s, x.tier));
+        const fill = T.TIERS[c.sks.length] || 'ultimate';
+        while (c.sks.length < 3) c.sks.push(sanSkill(null, fill));
       }
 
       return c;

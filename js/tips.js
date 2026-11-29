@@ -16,7 +16,13 @@
       : s.mode === 'contato'
         ? `nos inimigos a até ${s.rad} de si`
         : s.mode === 'proj'
-          ? `no 1º inimigo atingido (alcance ${s.rng})`
+          ? ef.bounce
+            ? `nos inimigos após ricochetear nas paredes (alcance ${s.rng})`
+            : ef.pierce || ef.chain
+              ? `em vários inimigos (alcance ${s.rng})`
+              : ef.homing
+                ? `no inimigo mais próximo, com seguimento (alcance ${s.rng})`
+                : `no 1º inimigo atingido (alcance ${s.rng})`
           : `no inimigo mais próximo (até ${s.rng})`;
 
     if (tier) parts.push(`${tier.icon} ${tier.n}.`);
@@ -35,7 +41,7 @@
             : `Causa ${dmg}× o ataque ${target}.`);
       }
       if (ef.area) parts.push(`Atinge em área (raio ${s.rad}) ao redor do alvo.`);
-      parts.push('Efeitos ofensivos só funcionam se o golpe acertar.');
+      parts.push('Cada efeito tem sua própria chance de acerto e funciona sem depender do dano.');
     }
     if (s.cat === 'buff' && !ef.power && !s.efv) {
       const c = T.efCfg({ ef: { power: 1 }, mult: m }, 'power');
@@ -100,10 +106,14 @@
     let bestScore = -Infinity;
     T.G.us.forEach(u => {
       if (!u.alive) return;
+      const sc = u.bossScale || 1;
       const dx = x - u.x;
       const dy = y - u.y;
-      if (Math.abs(dx) > HIT_W || dy > HIT_DOWN || dy < -HIT_UP) return;
-      const score = u.y * 1000 - Math.hypot(dx, dy);
+      // A área de toque acompanha o sprite: chefes grandes deixaram de ter
+      // hitbox de campeão pequeno (o boneco ficava "intocável" nas bordas).
+      if (Math.abs(dx) > HIT_W * sc || dy > HIT_DOWN * sc || dy < -HIT_UP * sc) return;
+      const prepBoss = T.G.phase === 'prep' && u.isBoss ? 1e6 : 0;
+      const score = prepBoss + u.y * 1000 - Math.hypot(dx, dy);
       if (score > bestScore) { bestScore = score; best = u; }
     });
     return best;
@@ -214,6 +224,7 @@
 
     return `<h1>Como jogar</h1>
       <div class="note"><b>Objetivo:</b> monte um time de até 3 campeões e vença a IA ou outro jogador. A IA sempre usa a mesma quantidade de campeões que você.</div>
+      <div class="note"><b>Projéteis e efeitos:</b> <b>Perfuração</b> atravessa inimigos e só para nas paredes; <b>Ricochete</b> quica nas paredes e some ao acertar; <b>Teleguiação</b> ajusta o rumo (a intensidade é configurável); <b>Corrente</b> salta entre inimigos e <b>Empurrão</b> afasta o alvo. <b>Choque em cadeia</b> pode escolher entre atingir uma quantidade fixa de inimigos ou todos dentro de uma distância. <b>Runa</b> desenha um círculo mágico sob o alvo e dispara depois de alguns segundos. <b>Confusão</b> faz a unidade se bater; <b>Loucura</b> faz atacar os próprios aliados. Cada efeito tem sua própria chance de acerto. <b>Crítico especial</b> troca o dano por outro efeito (chamas, veneno ou paralisia) ou multiplica o dano. Toda vez que a arena fecha, o cooldown das habilidades cai 15%.</div>
       <h2>Conta e nuvem</h2>
       <p>Use <b>🔑 Entrar</b> na tela inicial para criar uma conta ou entrar com e-mail e senha. Sua conta salva no navegador <b>e na nuvem</b>: elenco, time escolhido, modo, dificuldade, arena, tema e câmera. Sem login o jogo continua funcionando só neste navegador. Esqueceu a senha? Clique em <b>Esqueci minha senha</b>: enviamos o e-mail de recuperação, você copia o <b>código de verificação</b> do link, clica em <b>Verificar código</b>, digita a <b>nova senha</b> e confirma com <b>Redefinir senha</b>. Se o link abrir com o código na URL do jogo, o painel já abre preenchido.</p>
       <p>A conta <b>${T.esc(T.OWNER_EMAILS[0] || '')}</b> é a do dono. Ela vê o botão <b>🛡️ Painel do dono</b> (também no editor), pode <b>alterar fichas publicadas por outros jogadores</b> e também apagá-las. Nenhum outro jogador vê esse botão. Para a permissão valer de verdade, publique as regras em <code>firestore.rules</code> no Firebase.</p>

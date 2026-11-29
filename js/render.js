@@ -517,6 +517,46 @@
     });
   }
 
+  function drawRunes(cx, G) {
+    const runes = G.runes || [];
+    if (!runes.length) return;
+    runes.forEach(r => {
+      const left = Math.max(0, r.delay - (G.T - r.born));
+      const charge = r.delay > 0 ? 1 - left / r.delay : 1;
+      const col = r.team === 0 ? '#a78bfa' : '#fb7185';
+      const spin = G.T * (0.6 + charge * 2.4);
+      cx.save();
+      cx.globalAlpha = 0.35 + charge * 0.5;
+      cx.drawImage(glow(col), r.x - r.r * 1.5, r.y - r.r * 1.5, r.r * 3, r.r * 3);
+      cx.globalAlpha = 0.55 + charge * 0.4;
+      cx.strokeStyle = col;
+      cx.lineWidth = 2;
+      cx.beginPath(); cx.arc(r.x, r.y, r.r, 0, Math.PI * 2); cx.stroke();
+      cx.lineWidth = 1;
+      for (let i = 0; i < 6; i++) {
+        const a = spin + i * Math.PI / 3;
+        cx.beginPath();
+        cx.moveTo(r.x + Math.cos(a) * r.r * 0.35, r.y + Math.sin(a) * r.r * 0.35);
+        cx.lineTo(r.x + Math.cos(a + 0.7) * r.r * 0.92, r.y + Math.sin(a + 0.7) * r.r * 0.92);
+        cx.stroke();
+      }
+      cx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -spin * 0.6 + i * Math.PI * 2 / 5 - Math.PI / 2;
+        const px = r.x + Math.cos(a) * r.r * 0.62;
+        const py = r.y + Math.sin(a) * r.r * 0.62;
+        if (!i) cx.moveTo(px, py); else cx.lineTo(px, py);
+      }
+      cx.closePath(); cx.stroke();
+      cx.globalAlpha = 0.9;
+      cx.fillStyle = col;
+      cx.font = Math.max(12, r.r * 0.5) + 'px Georgia, serif';
+      cx.textAlign = 'center'; cx.textBaseline = 'middle';
+      cx.fillText(left > 0 ? left.toFixed(1) : '✦', r.x, r.y);
+      cx.restore();
+    });
+  }
+
   function drawObjects(cx, G) {
     const objs = G.objs || [];
     if (!objs.length) return;
@@ -1115,6 +1155,7 @@
     drawArena(cx, G);
     if (!T.noFx) drawPrepZones(cx, G);
     if (!T.noFx) drawHazards(cx, G);
+    if (!T.noFx) drawRunes(cx, G);
     if (!T.noFx) drawObjects(cx, G);
     if (!T.noFx) drawFxBelow(cx, G.fx);
     const sel = T.mine()[T.selI];

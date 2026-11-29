@@ -25,9 +25,9 @@
     if (admin) admin.hidden = !T.user.admin;
     const edAdmin = $('#eadmin');
     if (edAdmin) edAdmin.hidden = !T.user.admin;
-    // Criador de fichas é exclusivo do dono.
+    // Campeões é público; o criador de fichas é exclusivo do dono.
     const hc = $('#hc');
-    if (hc) hc.hidden = !T.user.admin;
+    if (hc) hc.hidden = false;
     document.querySelectorAll('#createchamp, #enw, #ers').forEach(el => { el.hidden = !T.user.admin; });
   };
 

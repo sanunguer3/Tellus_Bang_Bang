@@ -2,7 +2,7 @@
 (function (T) {
   'use strict';
 
-  T.editor = { idx: 0, champ: null, dirty: false, query: '', pick: null, kindFilter: 'all' };
+  T.editor = { idx: 0, champ: null, dirty: false, query: '', pick: null, skOpen: 0, kindFilter: 'all' };
 
   const msg = text => {
     const el = T.$('#em');
@@ -25,15 +25,25 @@
   ).join('');
 
   const fmtNum = n => String(Math.round((+n || 0) * 10) / 10);
+  const rawNum = n => {
+    const v = +n;
+    return Number.isFinite(v) ? String(v) : '0';
+  };
 
   function addEffect(s, key) {
     const meta = T.EFMETA[key];
     if (!meta || !s || s.ef[key]) return false;
     s.ef[key] = 1;
-    if (meta.d != null || meta.p != null) {
+    if (meta.d != null || meta.p != null || meta.mode || meta.stat) {
       const def = T.efDefault(key);
       s.efv = s.efv || {};
-      s.efv[key] = { d: def.d, p: def.p };
+      s.efv[key] = {
+        d: def.d == null ? 0 : def.d,
+        p: def.p == null ? 0 : def.p,
+        c: 100
+      };
+      if (meta.mode && T.EFMODE[key]) s.efv[key].mode = Object.keys(T.EFMODE[key])[0];
+      if (meta.stat && T.CMODS) s.efv[key].stat = 'hp';
     }
     return true;
   }
@@ -48,12 +58,12 @@
   }
 
   function uniqueName(base) {
-    const stem = String(base || 'Cópia').slice(0, 8);
+    const stem = String(base || 'Cópia').trim() || 'Cópia';
     let i = 2;
-    let name = (stem + ' ' + i).slice(0, 12);
+    let name = stem + ' ' + i;
     while (T.RO.some(c => c.n.toLowerCase() === name.toLowerCase())) {
       i++;
-      name = (stem + ' ' + i).slice(0, 12);
+      name = stem + ' ' + i;
     }
     return name;
   }
@@ -98,11 +108,12 @@
 
   function renderList() {
     const host = T.$('#el');
-    if (!host || !T.editor.champ) return;
+    if (!host) return;
     const q = T.editor.query.trim().toLowerCase();
     const kf = T.editor.kindFilter;
     const kindOf = c => T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao';
     const items = T.RO.map((c, i) => ({ c, i })).filter(({ c }) =>
+      !T.isSeedChamp(c) &&
       (!q || c.n.toLowerCase().includes(q)) &&
       (kf === 'all' || kindOf(c) === kf));
     const filters = [['all', 'Todos'], ['campeao', '🏆 Campeões'], ['criatura', '👾 Criaturas'], ['chefe', '👑 Chefes']]
@@ -110,16 +121,23 @@
         `<button class="sm${kf === k ? ' go' : ''}" data-kindfilter="${k}" aria-pressed="${kf === k}">${label}</button>`
       ).join('');
     host.innerHTML = `<div class="ed-kind-filter row tight">${filters}</div>` +
-      items.map(({ c, i }) =>
-      `<div class="card${i === T.editor.idx ? ' on' : ''}" tabindex="0" role="button" data-e="${i}" aria-pressed="${i === T.editor.idx}">` +
-      `${T.av(c)}<b style="color:${T.TY[c.t]}">${T.esc(c.n)}</b>` +
-      `<small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
-      `<small>${T.KINDS[T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao']}</small>` +
-      `${c.id ? '<span class="chip cloud" title="Na nuvem">☁️</span>' : ''}` +
-      `</div>`
-    ).join('') +
+      items.map(({ c, i }) => {
+        const skillList = Array.isArray(c.sks) ? c.sks : (Array.isArray(c.s) ? c.s : []);
+        const skills = skillList
+          .slice(0, 8)
+          .map(s => `<span class="chip ed-sk" title="${T.esc(T.skDesc ? T.skDesc(s) : (s.n || ''))}">${T.esc(s.n || '—')}</span>`)
+          .join('');
+        return `<div class="card${i === T.editor.idx ? ' on' : ''}" tabindex="0" role="button" data-e="${i}" aria-pressed="${i === T.editor.idx}">` +
+          `${T.av(c)}<b style="color:${T.TY[c.t]}">${T.esc(c.n)}</b>` +
+          `<small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
+          `<small>${T.KINDS[T.isBoss(c) ? 'chefe' : T.isCreature(c) ? 'criatura' : 'campeao']}</small>` +
+          `${c.id ? '<span class="chip cloud" title="Na nuvem">☁️</span>' : ''}` +
+          `<div class="ed-card-sk">${skills || '<small class="mut">Sem habilidades</small>'}</div>` +
+          `</div>`;
+      }).join('') +
+      (items.length ? '' : '<div class="note">Nenhum campeão disponível ainda.</div>') +
       `<div class="card${T.editor.idx < 0 ? ' on' : ''}" tabindex="0" role="button" data-e="-1" aria-pressed="${T.editor.idx < 0}">` +
-      `<b>+ Novo</b><small>Criar campeão</small></div>`;
+      `<b>+ Criar fichas</b><small>Novo campeão</small></div>`;
   }
 
   function previewAvatar(c) {
@@ -141,7 +159,13 @@
     const ed = T.editor;
     const c = ed.champ;
     if (!host || !c) return;
-    const scroll = T.$('#ed').scrollTop;
+    const maxSkills = (T.BOSS && T.BOSS.maxSkills) || 8;
+    const addNav = T.$('#saddNav');
+    const addCount = T.$('#saddNavCount');
+    if (addNav) addNav.hidden = c.sks.length >= maxSkills;
+    if (addCount) addCount.textContent = c.sks.length + '/' + maxSkills + ' habilidades';
+    if (T.editor.skOpen == null || T.editor.skOpen >= c.sks.length) T.editor.skOpen = 0;
+    const scroll = T.$('#edform').scrollTop || 0;
     const tag = c.tag;
     const owner = T.isOwner(c);
     const local = !c.id;
@@ -197,7 +221,7 @@
         const cfg = T.efCfg(s, k);
         const hasD = meta.d != null;
         const hasP = meta.p != null;
-        const pValue = meta.step < 1 ? fmtNum(cfg.p) : String(Math.round(cfg.p));
+        const pValue = rawNum(cfg.p);
         return `<div class="ef-row" data-efrow="${k}">` +
           `<div class="ef-row-h"><b>${T.EFN[k]}</b>` +
             `<span class="chip">${T.EFGROUPS[meta.g] || 'Efeito'}</span>` +
@@ -207,14 +231,25 @@
           `<div class="ef-row-basis"><b>Base:</b> ${T.esc(meta.basis)}</div>` +
           `<div class="ef-row-cfg">` +
             (hasD
-              ? `<label title="Duração em segundos.">⏳ Duração (s)` +
-                `<input type="number" min="0" max="60" step="0.1" value="${fmtNum(cfg.d)}" ` +
+              ? `<label title="Duração em segundos. Qualquer número é aceito.">⏳ Duração (s)` +
+                `<input type="text" inputmode="decimal" value="${rawNum(cfg.d)}" ` +
                 `data-s="${i}" data-f="efd.${k}"></label>`
               : `<span class="mut">⚡ Efeito imediato</span>`) +
             (hasP
-              ? `<label title="${T.esc(meta.basis)}">💪 Força (${T.esc(meta.unit)})` +
-                `<input type="number" min="${meta.min}" max="${meta.max}" step="${meta.step}" ` +
+              ? `<label title="${T.esc(meta.basis)} · Qualquer número é aceito.">💪 Força (${T.esc(meta.unit)})` +
+                `<input type="text" inputmode="decimal" ` +
                 `value="${pValue}" data-s="${i}" data-f="efp.${k}"></label>`
+              : '') +
+            `<label title="Chance de este efeito acertar, sem depender do dano. Qualquer número é aceito.">🎲 Chance (%)` +
+              `<input type="text" inputmode="decimal" value="${rawNum(cfg.c == null ? 100 : cfg.c)}" ` +
+              `data-s="${i}" data-f="efc.${k}"></label>` +
+            (T.EFMODE[k]
+              ? `<label title="Como este efeito escolhe os alvos.">🔀 Modo` +
+                `<select data-s="${i}" data-f="efm.${k}">` + opts(T.EFMODE[k], cfg.mode) + `</select></label>`
+              : '') +
+            (meta.stat && T.CMODS
+              ? `<label title="Atributo afetado diretamente.">📊 Atributo` +
+                `<select data-s="${i}" data-f="efs.${k}">` + opts(T.CMODS, cfg.stat || 'hp') + `</select></label>`
               : '') +
           `</div></div>`;
       }).join('');
@@ -256,17 +291,24 @@
       const showMode = !direct;
       const tierLabel = isBossChamp ? `Habilidade ${i + 1}${i < 2 ? ' (inicial)' : ''}` : ti.n;
       const tierIcon = isBossChamp ? (i < 2 ? '👑' : '✨') : ti.icon;
-      return `<div class="card skill tier-${tier}" data-sk="${i}">` +
+      const open = T.editor.skOpen === i;
+      return `<div class="card skill tier-${tier}${open ? ' sk-open' : ''}" data-sk="${i}">` +
+        `<button type="button" class="sk-toggle" data-sktoggle="${i}" aria-expanded="${open}">` +
+          `<span class="sk-name" title="${T.esc(s.n || tierLabel)}">${T.esc(s.n || tierLabel)}</span>` +
+          `<span class="sk-cost">⏱ ${fmtNum(s.cd)}s</span>` +
+          `<span class="sk-chev" aria-hidden="true">${open ? '▴' : '▾'}</span>` +
+        `</button>` +
+        `<div class="sk-body"${open ? '' : ' hidden'}>` +
         `<div class="sk-head"><span class="tier" style="--tc:${ti.color}">${tierIcon} ${tierLabel}</span>` +
         `<span class="chip">${T.SCAT[s.cat]}</span>` +
         (attack
           ? `<span class="chip" data-hit="${i}">~${Math.round(calc.atk * T.num(s.mult, 0) * hits)} dano${hits > 1 ? ' ×' + hits : ''}</span>`
           : `<span class="chip">sem dano</span>`) +
         `<button data-sr="${i}" class="sm" title="Voltar esta habilidade ao padrão">↺ Padrão</button>` +
-        (isBossChamp && c.sks.length > 2 ? `<button data-sdel="${i}" class="sm danger" title="Remover habilidade">Remover</button>` : '') +
+        (c.sks.length > (isBossChamp ? 2 : 3) ? `<button data-sdel="${i}" class="sm danger" title="Remover habilidade">Remover</button>` : '') +
         `</div>` +
         `<div class="fm sk-fields">` +
-        `<label>Nome<input data-s="${i}" data-f="n" value="${T.esc(s.n)}" maxlength="12"></label>` +
+        `<label>Nome<input data-s="${i}" data-f="n" value="${T.esc(s.n)}"></label>` +
         `<label>Tipo<select data-s="${i}" data-f="cat">${opts(T.SCAT, s.cat)}</select></label>` +
         `<label title="Onde a habilidade funciona. Buff/debuff não usam alcance nem projétil.">🎯 Alvo` +
           `<select data-s="${i}" data-f="alvo">${opts(T.SALVO, s.alvo || T.inferAlvo(s))}</select></label>` +
@@ -292,10 +334,13 @@
         `<div class="ef-rows" data-efrows="${i}">${effectRows(s, i)}</div>` +
         (T.editor.pick === i ? effectPicker(i, s) : '') +
         `<div class="sk-desc" data-pv="${i}">${T.skDesc(s)}</div>` +
-        `</div>`;
+        `</div></div>`;
     }).join('');
 
     host.innerHTML =
+      (c.sks.length < ((T.BOSS && T.BOSS.maxSkills) || 8)
+        ? `<div class="ed-skillbar"><button type="button" class="go sm" id="saddTop">+ Adicionar habilidade</button><span class="hint">${c.sks.length}/8 habilidades</span></div>`
+        : '') +
       `<div class="ed-top">` +
         `<div class="card ed-prev" aria-label="Prévia do campeão">` +
           `<div class="prev-head">` +
@@ -320,8 +365,8 @@
         `<section class="ed-sec" aria-labelledby="ed-id-h">` +
           `<div class="sec-h"><h2 id="ed-id-h">1 · Identidade</h2><span class="hint">Quem é o campeão</span></div>` +
           `<div class="fm identity">` +
-            `<label class="wide"><span class="lbl">Nome <span class="counter" id="fnc">${(c.n || '').length}/12</span></span>` +
-            `<input id="fn" value="${T.esc(c.n)}" maxlength="12" placeholder="Ex.: Brasa"></label>` +
+            `<label class="wide"><span class="lbl">Nome <span class="counter" id="fnc">${(c.n || '').length}</span></span>` +
+            `<input id="fn" value="${T.esc(c.n)}" placeholder="Ex.: Brasa"></label>` +
             `<label>Tipo<select id="ft">${opts(T.TN, c.t)}</select></label>` +
             `<label>Função<select id="ff">${opts(T.FN, c.f)}</select></label>` +
             `<label>Raridade<select id="fr">${opts(T.RN, c.r)}</select></label>` +
@@ -358,14 +403,27 @@
         `<div class="fm stats">${stats}</div>` +
       `</section>` +
 
+      `<section class="ed-sec" aria-labelledby="ed-mod-h">` +
+        `<div class="sec-h"><h2 id="ed-mod-h">2b · Ajustes diretos</h2>` +
+        `<span class="chip">até 6</span></div>` +
+        `<p class="hint">Modificadores do criador somam diretamente ao atributo escolhido. Use valores negativos para enfraquecer. Vida/ataque aceitam ±500; demais atributos, ±75.</p>` +
+        `<div class="fm mods">` + Object.keys(T.CMODS).map(k => {
+          const cur = (Array.isArray(c.mods) ? c.mods : []).find(m => m && m.stat === k);
+          const lim = k === 'hp' ? 500 : k === 'atk' ? 100 : 75;
+          return `<div class="card mod"><label><b>${T.CMODS[k]}</b>` +
+            `<input type="number" min="${-lim}" max="${lim}" step="1" ` +
+            `value="${cur ? cur.amount : 0}" data-f="mods.${k}" aria-label="Ajuste direto em ${T.CMODS[k]}"></label></div>`;
+        }).join('') + `</div>` +
+      `</section>` +
+
       `<section class="ed-sec" aria-labelledby="ed-sk-h">` +
         `<div class="sec-h"><h2 id="ed-sk-h">3 · Habilidades</h2>` +
-        `<span class="hint">${isBossChamp ? 'variáveis (mín. 2)' : '3 níveis fixos'}</span>` +
-        (isBossChamp && c.sks.length < ((T.BOSS && T.BOSS.maxSkills) || 8) ? `<button type="button" class="sm" id="sadd">+ Adicionar habilidade</button>` : '') +
+        `<span class="hint">${isBossChamp ? 'variáveis (mín. 2)' : 'variáveis (mín. 3)'}</span>` +
+        (c.sks.length < ((T.BOSS && T.BOSS.maxSkills) || 8) ? `<button type="button" class="sm" id="sadd">+ Adicionar habilidade</button>` : '') +
         `</div>` +
         `<p class="hint">${isBossChamp
           ? `Chefes têm habilidades variáveis (mínimo 2). Em batalha, começam usando as 2 primeiras e desbloqueiam +1 a cada 20% de vida perdida. Use <b>+ Adicionar efeito</b> para montar cada habilidade.`
-          : `Todo campeão tem exatamente três habilidades: <b>Normal</b>, <b>Média</b> e <b>Ultimate</b>. `} ` +
+          : `Campeões têm de 3 a 8 habilidades: <b>Normal</b>, <b>Média</b>, <b>Ultimate</b> e extras opcionais. `} ` +
         `Escolha o <b>Alvo</b> (você, aliados ou inimigo atual) e use <b>+ Adicionar efeito</b> para montar cada habilidade. ` +
         `Buffs, debuffs e cura não usam multiplicador da habilidade: a força é configurada em cada efeito. ` +
         `Em ataques, <b>Hits</b> não tem máximo e <b>Intervalo</b> faz o golpe se repetir; a recarga só começa depois do último. ` +
@@ -386,7 +444,7 @@
       `</div>`;
 
     updateStats();
-    T.$('#ed').scrollTop = scroll;
+    T.$('#ef').scrollTop = scroll;
   }
 
   function updateStats() {
@@ -469,9 +527,13 @@
   }
 
   T.renderEditor = () => {
-    if (!T.editor.champ) return;
+    const canEdit = !!(T.user && T.user.admin);
+    ['#enw', '#createchamp', '#ers'].forEach(sel => {
+      const el = T.$(sel);
+      if (el) el.hidden = !canEdit;
+    });
     renderList();
-    renderForm();
+    if (T.editor.champ) renderForm();
   };
 
   T.openEditor = idx => {
@@ -485,8 +547,10 @@
     ed.champ = idx >= 0 && T.RO[idx] ? T.clone(T.RO[idx]) : blank();
     ed.dirty = false;
     ed.pick = null;
+    ed.skOpen = 0;
     msg('');
-    T.go('ed');
+    T.go('edform', { force: true });
+    T.show('edform');
     T.renderEditor();
   };
 
@@ -500,7 +564,7 @@
       msg('Já existe um campeão com esse nome.');
       return;
     }
-    c.n = name.slice(0, 12);
+    c.n = name;
 
     const clean = T.san(T.norm(T.clone(c)));
     if (!clean) { msg('Dados inválidos.'); return; }
@@ -631,14 +695,23 @@
     T.goHome();
   }
 
-  const edRoot = T.$('#ed');
-  if (edRoot) {
+  const edRoots = [T.$('#ed'), T.$('#edform')].filter(Boolean);
+  edRoots.forEach(edRoot => {
     edRoot.addEventListener('click', e => {
+      const cardClick = e.target.closest('#el .card');
+      if (cardClick && !e.target.closest('button')) {
+        T.openEditor(+cardClick.dataset.e);
+        return;
+      }
       if (e.target.closest('.ib')) return;
       const btn = e.target.closest('button');
-      if (!btn) {
-        const card = e.target.closest('#el .card');
-        if (card) T.openEditor(+card.dataset.e);
+      if (!btn) return;
+      if (btn.dataset.sktoggle !== undefined) {
+        const i = +btn.dataset.sktoggle;
+        T.editor.skOpen = T.editor.skOpen === i ? -1 : i;
+        renderForm();
+        const card = T.$('#ef .card.skill[data-sk="' + i + '"]');
+        if (card && T.editor.skOpen === i) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         return;
       }
       if (btn.dataset.kindfilter) {
@@ -694,23 +767,26 @@
       if (btn.dataset.sdel !== undefined) {
         const i = +btn.dataset.sdel;
         const c = T.editor.champ;
-        if (c && T.isBoss(c) && c.sks.length > 2) {
+        if (c && c.sks.length > (T.isBoss(c) ? 2 : 3)) {
           c.sks.splice(i, 1);
           if (T.editor.pick === i) T.editor.pick = null;
           else if (T.editor.pick > i) T.editor.pick--;
+          if (T.editor.skOpen === i) T.editor.skOpen = Math.max(0, i - 1);
+          else if (T.editor.skOpen > i) T.editor.skOpen--;
           markDirty();
           renderForm();
         }
         return;
       }
-      if (btn.id === 'sadd') {
+      if (btn.id === 'sadd' || btn.id === 'saddTop' || btn.id === 'saddNav') {
         const c = T.editor.champ;
         const maxSk = (T.BOSS && T.BOSS.maxSkills) || 8;
-        if (c && T.isBoss(c) && c.sks.length < maxSk) {
+        if (c && c.sks.length < maxSk) {
           const sk = T.clampSkill(T.mkSkill('ultimate', c));
           sk.tier = 'ultimate';
           sk.n = sk.n || ('Golpe ' + (c.sks.length + 1));
           c.sks.push(sk);
+          T.editor.skOpen = c.sks.length - 1;
           markDirty();
           renderForm();
         }
@@ -771,16 +847,16 @@
     edRoot.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'fn') {
-        T.editor.champ.n = t.value.replace(/[<>"&]/g, '').slice(0, 12);
+        T.editor.champ.n = t.value.replace(/[<>"&]/g, '');
         markDirty();
         const pv = T.$('#pvname');
         if (pv) pv.textContent = T.editor.champ.n || 'Sem nome';
         const counter = T.$('#fnc');
-        if (counter) counter.textContent = T.editor.champ.n.length + '/12';
+        if (counter) counter.textContent = String(T.editor.champ.n.length);
       } else if (t.dataset.s !== undefined && t.dataset.f === 'n') {
         const s = T.editor.champ.sks[+t.dataset.s];
         if (s) {
-          s.n = t.value.replace(/[<>"&]/g, '').slice(0, 12);
+          s.n = t.value.replace(/[<>"&]/g, '');
           markDirty();
           const pv = T.$(`[data-pv="${t.dataset.s}"]`);
           if (pv) pv.textContent = T.skDesc(s);
@@ -841,20 +917,45 @@
           const key = f.slice(3);
           if (t.checked) addEffect(s, key);
           else removeEffect(s, key);
-        } else if (f.startsWith('efd.') || f.startsWith('efp.')) {
+        } else if (/^ef[dpcm]\./.test(f) || f.startsWith('efs.')) {
           const key = f.slice(4);
-          const meta = T.EFMETA[key];
-          if (meta) {
+          if (T.EFMETA[key]) {
             const cfg = T.efCfg(s, key);
-            const isD = f.startsWith('efd.');
-            const min = isD ? 0 : meta.min;
-            const max = isD ? 60 : meta.max;
-            const v = T.clamp(+t.value || 0, min, max);
-            s.efv = s.efv || {};
-            s.efv[key] = {
-              d: isD ? v : cfg.d,
-              p: isD ? cfg.p : v
+            const head = f.slice(0, 3);
+            const field = head === 'efd' ? 'd' : head === 'efp' ? 'p' : 'c';
+            const next = {
+              d: cfg.d == null ? 0 : cfg.d,
+              p: cfg.p == null ? 0 : cfg.p,
+              c: cfg.c == null ? 100 : cfg.c
             };
+            if (cfg.mode) next.mode = cfg.mode;
+            if (cfg.stat) next.stat = cfg.stat;
+            if (head === 'efd' || head === 'efp' || head === 'efc') {
+              const raw = String(t.value).trim();
+              const val = raw === '' ? 0 : Number(raw);
+              if (!Number.isFinite(val)) {
+                t.value = rawNum(next[field]);
+                return;
+              }
+              next[field] = val;
+            } else if (head === 'efm') next.mode = t.value;
+            else if (head === 'efs') next.stat = t.value;
+            s.efv = s.efv || {};
+            s.efv[key] = next;
+          }
+        } else if (f.startsWith('mods.')) {
+          const key = f.slice(5);
+          if (T.CMODS && Object.hasOwn(T.CMODS, key)) {
+            c.mods = Array.isArray(c.mods) ? c.mods : [];
+            let mod = c.mods.find(m => m && m.stat === key);
+            if (!mod) {
+              if (c.mods.length >= 6) return;
+              mod = { stat: key, amount: 0 };
+              c.mods.push(mod);
+            }
+            const lim = key === 'hp' ? 500 : key === 'atk' ? 100 : 75;
+            mod.amount = T.clamp(+t.value || 0, -lim, lim);
+            if (!mod.amount) c.mods = c.mods.filter(m => m !== mod);
           }
         } else if (['mult', 'hits', 'gap', 'rng', 'pspd', 'rad', 'cd'].includes(f)) {
           const max = t.max === '' ? Infinity : +t.max;
@@ -866,7 +967,7 @@
         if (['mult', 'hits', 'gap', 'rng', 'pspd', 'rad', 'cd'].includes(f)) t.value = s[f];
         markDirty();
         if (f === 'mode' || f === 'cat' || f === 'alvo' || f === 'ef.area' ||
-            f.startsWith('efd.') || f.startsWith('efp.')) renderForm();
+            /^ef[dpcm]\./.test(f) || f.startsWith('efs.') || f.startsWith('mods.')) renderForm();
         else {
           const pv = T.$(`[data-pv="${i}"]`);
           if (pv) pv.textContent = T.skDesc(s);
@@ -891,6 +992,7 @@
         } else {
           c.sks = T.TIERS.map((tier, i) => T.clampSkill(T.normSkill(c.sks && c.sks[i] ? c.sks[i] : T.mkSkill(tier, c)) || T.mkSkill(tier, c)));
         }
+        T.editor.skOpen = 0;
         T.norm(c);
         markDirty();
         renderForm();
@@ -910,7 +1012,7 @@
         return;
       }
     });
-  }
+  });
 
   const search = T.$('#eq');
   if (search) {

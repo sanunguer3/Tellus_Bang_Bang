@@ -17,9 +17,8 @@ service cloud.firestore {
     function validChamp() {
       return request.resource.data.keys().hasOnly(['dono', 'usuario', 'nome', 'json'])
         && request.resource.data.nome is string
-        && request.resource.data.nome.size() <= 12
         && request.resource.data.json is string
-        && request.resource.data.json.size() < 100000;
+        && request.resource.data.json.size() < 900000;
     }
 
     match /campeoes/{id} {
