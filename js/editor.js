@@ -251,6 +251,12 @@
               ? `<label title="Atributo afetado diretamente.">📊 Atributo` +
                 `<select data-s="${i}" data-f="efs.${k}">` + opts(T.CMODS, cfg.stat || 'hp') + `</select></label>`
               : '') +
+            `<label title="Atributo usado como base do dano deste efeito.">📊 Base do dano` +
+              `<select data-s="${i}" data-f="efb.${k}">` + opts(T.CMODS, cfg.base || s.base || 'atk') + `</select></label>` +
+            (meta.attract != null
+              ? `<label title="O quanto os campeões tendem a ir até este objeto (1 a 100). Objetos do mapa devem ter valor baixo; os de campeões podem ser maiores.">🧲 Atratividade (1-100)` +
+                `<input type="number" min="1" max="100" step="1" value="${Math.max(1, Math.min(100, Math.round(rawNum(cfg.attract == null ? meta.attract : cfg.attract))))}" data-s="${i}" data-f="efa.${k}"></label>`
+              : '') +
           `</div></div>`;
       }).join('');
     };
@@ -312,6 +318,8 @@
         `<label>Tipo<select data-s="${i}" data-f="cat">${opts(T.SCAT, s.cat)}</select></label>` +
         `<label title="Onde a habilidade funciona. Buff/debuff não usam alcance nem projétil.">🎯 Alvo` +
           `<select data-s="${i}" data-f="alvo">${opts(T.SALVO, s.alvo || T.inferAlvo(s))}</select></label>` +
+        `<label title="Atributo usado como base do dano desta habilidade/efeito.">📊 Atributo base` +
+          `<select data-s="${i}" data-f="base">${opts(T.CMODS, s.base || 'atk')}</select></label>` +
         (showMode ? `<label>Forma<select data-s="${i}" data-f="mode">${opts(T.SMODE, s.mode)}</select></label>` : '') +
         (attack
           ? `<label title="Força de cada golpe. 0 = sem dano; 1 = normal; até ${T.SKILL_RANGE.multMax}×.">✖️ Multiplicador<input type="number" min="${T.SKILL_RANGE.multMin}" max="${T.SKILL_RANGE.multMax}" step="0.1" data-s="${i}" data-f="mult" value="${s.mult}"></label>` +
@@ -321,6 +329,7 @@
         (showMode && s.mode !== 'contato' ? `<label title="Distância máxima para usar a habilidade.">📏 Alcance<input type="number" min="${T.SKILL_RANGE.rngMin}" max="${T.SKILL_RANGE.rngMax}" step="10" data-s="${i}" data-f="rng" value="${s.rng}"></label>` : '') +
         (showMode && s.mode === 'proj' ? `<label title="Quanto mais rápido, mais difícil de esquivar.">🚀 Vel. do projétil<input type="number" min="${T.SKILL_RANGE.pspdMin}" max="${T.SKILL_RANGE.pspdMax}" step="10" data-s="${i}" data-f="pspd" value="${s.pspd}"></label>` : '') +
         (s.mode === 'contato' || s.ef.area ? `<label title="Raio do efeito ao redor do alvo.">⭕ Área (raio)<input type="number" min="${T.SKILL_RANGE.radMin}" max="${T.SKILL_RANGE.radMax}" step="5" data-s="${i}" data-f="rad" value="${s.rad}"></label>` : '') +
+        `<label title="Escala visual do projétil/golpe na tela (não muda só a área de acerto).">📐 Tamanho visual<input type="number" min="${T.SKILL_RANGE.psizeMin}" max="${T.SKILL_RANGE.psizeMax}" step="0.1" data-s="${i}" data-f="psize" value="${s.psize == null ? 1 : s.psize}"></label>` +
         `<label title="Tempo até poder usar de novo (${T.SKILL_RANGE.cdMin}s a ${T.SKILL_RANGE.cdMax}s).">⏱️ Recarga (s)<input type="number" min="${T.SKILL_RANGE.cdMin}" max="${T.SKILL_RANGE.cdMax}" step="0.1" data-s="${i}" data-f="cd" value="${s.cd}"></label>` +
         `<label title="Substitui o boneco enquanto a habilidade é preparada e desferida.">🗡️ Sprite do golpe${s.castSprite ? `<img src="${s.castSprite}" width="20" height="20" alt="">` : ''}` +
         `<input type="file" accept="image/*" data-s="${i}" data-f="cs"></label>` +
@@ -917,12 +926,12 @@
           const key = f.slice(3);
           if (t.checked) addEffect(s, key);
           else removeEffect(s, key);
-        } else if (/^ef[dpcm]\./.test(f) || f.startsWith('efs.')) {
+        } else if (/^ef[dpcmab]\./.test(f) || f.startsWith('efs.')) {
           const key = f.slice(4);
           if (T.EFMETA[key]) {
             const cfg = T.efCfg(s, key);
             const head = f.slice(0, 3);
-            const field = head === 'efd' ? 'd' : head === 'efp' ? 'p' : 'c';
+            const field = head === 'efd' ? 'd' : head === 'efp' ? 'p' : head === 'efa' ? 'attract' : 'c';
             const next = {
               d: cfg.d == null ? 0 : cfg.d,
               p: cfg.p == null ? 0 : cfg.p,
@@ -930,16 +939,20 @@
             };
             if (cfg.mode) next.mode = cfg.mode;
             if (cfg.stat) next.stat = cfg.stat;
-            if (head === 'efd' || head === 'efp' || head === 'efc') {
+            if (cfg.base) next.base = cfg.base;
+            if (cfg.attract != null) next.attract = cfg.attract;
+            if (head === 'efd' || head === 'efp' || head === 'efc' || head === 'efa') {
               const raw = String(t.value).trim();
               const val = raw === '' ? 0 : Number(raw);
               if (!Number.isFinite(val)) {
                 t.value = rawNum(next[field]);
                 return;
               }
-              next[field] = val;
+              next[field] = head === 'efa' ? Math.max(1, Math.min(100, Math.round(val))) : val;
+              if (head === 'efa') t.value = next[field];
             } else if (head === 'efm') next.mode = t.value;
             else if (head === 'efs') next.stat = t.value;
+            else if (head === 'efb') next.base = t.value;
             s.efv = s.efv || {};
             s.efv[key] = next;
           }
@@ -966,8 +979,8 @@
         T.clampSkill(s);
         if (['mult', 'hits', 'gap', 'rng', 'pspd', 'rad', 'cd'].includes(f)) t.value = s[f];
         markDirty();
-        if (f === 'mode' || f === 'cat' || f === 'alvo' || f === 'ef.area' ||
-            /^ef[dpcm]\./.test(f) || f.startsWith('efs.') || f.startsWith('mods.')) renderForm();
+        if (f === 'mode' || f === 'cat' || f === 'alvo' || f === 'base' || f === 'ef.area' ||
+            /^ef[dpcmab]\./.test(f) || f.startsWith('efs.') || f.startsWith('mods.')) renderForm();
         else {
           const pv = T.$(`[data-pv="${i}"]`);
           if (pv) pv.textContent = T.skDesc(s);

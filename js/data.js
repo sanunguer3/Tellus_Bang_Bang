@@ -79,18 +79,38 @@
     spike: '🌵 Espinhos no cenário', hex: '🌑 Maldição local',
     venom: '☠️ Veneno no cenário', mire: '🕳️ Atoleiro',
     siphon: '🩸 Dreno de vida', vortex: '🌀 Vórtice de sucção',
-    wall: '🧱 Barreira', trap: '💣 Armadilha', totem: '🗿 Totem',
+    wall: '🧱 Barreira', trap: '💣 Armadilha', totem: '🗿 Totem', mirror: '🪞 Espelho',
     pierce: '➶️ Perfuração', bounce: '🔁 Ricochete', homing: '🎯 Teleguiação',
     projPush: '💨 Projétil empurrão', chain: '⚡ Corrente de projéteis',
     shockChain: '🌩️ Choque em cadeia', rune: '🔮 Runa',
-    confuse: '😵 Confusão', mad: '🤪 Loucura', critFx: '💥 Crítico especial'
+    confuse: '😵 Confusão', mad: '🤪 Loucura', critFx: '💥 Crítico especial',
+    stun: '💫 Atordoar', silence: '🔇 Silêncio', blind: '🙈 Cegueira',
+    root: '🌿 Enraizar', fear: '😱 Medo', weak: '🥀 Fraqueza',
+    vuln: '💔 Vulnerável', wound: '🩹 Ferida grave', sleep: '💤 Sono',
+    armorBreak: '🪓 Quebra-armadura', atkSlow: '🐢 Lentidão de ataque', reflect: '🪞 Reflexo',
+    extraHits: '➕ Golpes extras'
   };
   // Modos especiais de alguns efeitos. O valor fica em `efv[chave].mode`.
   T.EFMODE = {
     shockChain: { quantidade: '📊 Número de inimigos', distancia: '📏 Distância' },
-    critFx: { dano: '⚔️ Dano', chamas: '🔥 Chamas', veneno: '☠️ Veneno', paralise: '⚡ Paralisia' }
+    critFx: { dano: '⚔️ Dano', chamas: '🔥 Chamas', veneno: '☠️ Veneno', paralise: '⚡ Paralisia' },
+    extraHits: { next: '➡️ Próximo ataque', time: '⏳ Por tempo' }
   };
   T.CMODS = { hp: 'Vida', atk: 'Ataque', spd: 'Velocidade', dod: 'Esquiva', crit: 'Crítico', obe: 'Obediência' };
+  T.DMG_ATTR_SCALE = { hp: 0.12, atk: 1, spd: 18, dod: 2, crit: 2, obe: 0.5 };
+  T.dmgAttrKeys = () => Object.keys(T.CMODS);
+  T.dmgBase = (u, attr) => {
+    const k = Object.hasOwn(T.CMODS, attr) ? attr : 'atk';
+    const sc = T.DMG_ATTR_SCALE[k] || 1;
+    let v = 0;
+    if (k === 'hp') v = (u && u.hpM) || 0;
+    else if (k === 'atk') v = (u && u.atk) || 0;
+    else if (k === 'spd') v = (u && u.spd) || 1;
+    else if (k === 'dod') v = (u && u.dod) || 0;
+    else if (k === 'crit') v = (u && u.crit) || 0;
+    else if (k === 'obe') v = (u && u.obe) || 0;
+    return Math.max(1, v * sc);
+  };
   // Efeitos de cenário reaproveitam os perigos das arenas. A chave do efeito é
   // diferente da chave do perigo para que `ice` possa usar o tipo `slow`.
   T.FIELD_EF = {
@@ -98,7 +118,7 @@
     hex: 'curse', venom: 'poison', mire: 'mire', siphon: 'siphon', vortex: 'vortex'
   };
   // Efeitos que criam objetos na arena (entidades com posição/HP/duração).
-  T.OBJ_EF = { wall: 'wall', trap: 'trap', totem: 'totem' };
+  T.OBJ_EF = { wall: 'wall', trap: 'trap', totem: 'totem', mirror: 'mirror' };
   // Valores antigos, usados apenas como fallback de campeões salvos sem `efv`.
   T.EFX = {
     burn: { dmg: 0.22, dur: 4 },
@@ -218,57 +238,61 @@
       'Força é a quantidade de criaturas geradas por uso (1 a 5).',
       { p: 1, min: 1, max: 5, step: 1, unit: 'criaturas' }),
     fire: em('cenario',
-      'Cria uma zona de fogo no local do alvo que queima todos que entrarem nela, inclusive o criador.',
+      'Cria uma zona de fogo no local do alvo. Só afeta quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que ela fica na arena.',
       { d: 8, p: 55, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     ice: em('cenario',
-      'Cria uma zona de gelo no local do alvo que deixa todos mais lentos.',
+      'Cria uma zona de gelo no local do alvo que deixa mais lento só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que ela fica na arena.',
       { d: 7, p: 55, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     shock: em('cenario',
-      'Cria uma zona de choque no local do alvo que eletrocuta e pode paralisar.',
+      'Cria uma zona de choque no local do alvo que eletrocuta e pode paralisar só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que ela fica na arena.',
       { d: 6, p: 55, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     gust: em('cenario',
-      'Cria uma zona de vento no local do alvo que empurra para fora da arena.',
+      'Cria uma zona de vento no local do alvo que empurra para fora da arena só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que ela fica na arena.',
       { d: 6, p: 60, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     spike: em('cenario',
-      'Cria uma zona de espinhos no local do alvo que fere quem pisar.',
+      'Cria uma zona de espinhos no local do alvo que fere só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que ela fica na arena.',
       { d: 8, p: 50, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     hex: em('cenario',
-      'Cria uma maldição presa a um espaço específico: quem entrar recebe mais dano e cura reduzida.',
+      'Cria uma maldição presa a um espaço específico: só quem estiver definido no alvo da habilidade recebe mais dano e cura reduzida.',
       'Força é o raio da zona; duração é o tempo que a maldição fica presa no chão.',
       { d: 9, p: 60, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     venom: em('cenario',
-      'Cria uma poça de veneno no local do alvo que envenena todos que pisarem, inclusive o criador.',
+      'Cria uma poça de veneno no local do alvo que envenena só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que o veneno fica na arena.',
       { d: 7, p: 55, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     mire: em('cenario',
-      'Cria um atoleiro localizado: quem entrar fica preso e se move mais devagar.',
+      'Cria um atoleiro localizado: só quem estiver definido no alvo da habilidade fica preso e mais devagar.',
       'Força é o raio da zona; duração é o tempo que o atoleiro fica no chão.',
       { d: 6, p: 60, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     siphon: em('cenario',
-      'Cria um círculo de dreno que suga a vida de todos que entrarem e entrega ao criador.',
+      'Cria um círculo de dreno que suga a vida de quem estiver definido no alvo da habilidade e entrega ao criador.',
       'Força é o raio da zona; duração é o tempo que o dreno fica ativo.',
       { d: 7, p: 55, min: 20, max: 140, step: 5, unit: 'px de raio' }),
     vortex: em('cenario',
-      'Cria um vórtice que puxa continuamente quem entrar em direção ao centro.',
+      'Cria um vórtice que puxa continuamente para o centro só quem estiver definido no alvo da habilidade.',
       'Força é o raio da zona; duração é o tempo que o vórtice fica ativo. Tem aviso visual claro.',
       { d: 5, p: 70, min: 20, max: 160, step: 5, unit: 'px de raio' }),
     wall: em('objeto',
       'Cria uma barreira temporária que bloqueia movimento e projéteis.',
-      'Força é o tamanho da barreira; duração é o tempo que ela fica na arena.',
-      { d: 6, p: 55, min: 25, max: 120, step: 5, unit: 'px de tamanho' }),
+      'Força é o tamanho da barreira; duração é o tempo que ela fica na arena. Atratividade define o quanto os campeões tendem a ir até ela (1-100).',
+      { d: 6, p: 55, min: 25, max: 120, step: 5, unit: 'px de tamanho', attract: 35 }),
     trap: em('objeto',
       'Cria uma armadilha que explode quando um inimigo pisa, causando dano e pequeno empurrão.',
-      'Força é o raio da explosão; duração é o tempo que a armadilha fica armada.',
-      { d: 10, p: 45, min: 20, max: 120, step: 5, unit: 'px de raio' }),
+      'Força é o raio da explosão; duração é o tempo que a armadilha fica armada. Atratividade define o quanto os campeões tendem a ir até ela (1-100).',
+      { d: 10, p: 45, min: 20, max: 120, step: 5, unit: 'px de raio', attract: 45 }),
     totem: em('objeto',
       'Cria um totem destrutível que aplica efeito periódico em aliados próximos (cura) ou inimigos (dano) conforme o alvo da habilidade.',
-      'Força é o raio de alcance do totem; duração é o tempo que ele fica ativo.',
-      { d: 8, p: 70, min: 30, max: 140, step: 5, unit: 'px de raio' }),
+      'Força é o raio de alcance do totem; duração é o tempo que ele fica ativo. Atratividade define o quanto os campeões tendem a ir até ele (1-100).',
+      { d: 8, p: 70, min: 30, max: 140, step: 5, unit: 'px de raio', attract: 55 }),
+    mirror: em('objeto',
+      'Cria um espelho no cenário que reflete os projéteis de volta contra quem atirou. Também bloqueia o movimento.',
+      'Força é o tamanho do espelho; duração é o tempo que ele fica na arena. Atratividade define o quanto os campeões tendem a ir até ele (1-100).',
+      { d: 8, p: 55, min: 25, max: 120, step: 5, unit: 'px de tamanho', attract: 35 }),
     pierce: em('mecanico',
       'O projétil atravessa inimigos e só some ao bater em paredes ou sair da arena.',
       'Força é o limite de inimigos atravessados; 0 = atravessa todos.',
@@ -308,7 +332,59 @@
     critFx: em('mecanico',
       'Dá ao crítico desta habilidade um resultado especial: dano maior, chamas, veneno ou paralisia.',
       'Força é a chance do crítico especial; duração é o dano em % (200 = dobro).',
-      { d: 200, p: 100, min: 0, max: 100, step: 5, unit: '% de chance', mode: 'critFx' })
+      { d: 200, p: 100, min: 0, max: 100, step: 5, unit: '% de chance', mode: 'critFx' }),
+    stun: em('negativo',
+      'Atordoa o alvo: ele não se move nem ataca.',
+      'Duração em segundos; resistência a controle reduz o tempo.',
+      { d: 1.5, unit: 's' }),
+    silence: em('negativo',
+      'Silencia o alvo: ele não consegue usar habilidades enquanto durar.',
+      'Duração em segundos; resistência a controle reduz o tempo.',
+      { d: 3, unit: 's' }),
+    blind: em('negativo',
+      'Cega o alvo, fazendo seus ataques errarem com mais frequência e reduzindo crítico.',
+      'Força em % de chance de errar; duração em segundos.',
+      { d: 4, p: 25, unit: '% de erro' }),
+    root: em('negativo',
+      'Enraíza o alvo: ele não consegue se mover, mas ainda pode atacar.',
+      'Duração em segundos; resistência a controle reduz o tempo.',
+      { d: 2.5, unit: 's' }),
+    fear: em('negativo',
+      'Assusta o alvo, fazendo-o fugir de quem aplicou o efeito.',
+      'Duração em segundos; resistência a controle reduz o tempo.',
+      { d: 2.2, unit: 's' }),
+    weak: em('negativo',
+      'Enfraquece o alvo, reduzindo o dano que ele causa.',
+      'Força em % de redução de dano causado; duração em segundos.',
+      { d: 4, p: 20, unit: '% menos dano' }),
+    vuln: em('negativo',
+      'Deixa o alvo vulnerável, fazendo-o receber mais dano.',
+      'Força em % de dano extra recebido; duração em segundos.',
+      { d: 4, p: 15, unit: '% mais dano' }),
+    wound: em('negativo',
+      'Causa ferida grave: reduz a cura recebida pelo alvo.',
+      'Força em % de redução de cura; duração em segundos.',
+      { d: 5, p: 40, unit: '% menos cura' }),
+    sleep: em('negativo',
+      'Faz o alvo dormir: ele não age até o tempo acabar ou até receber dano.',
+      'Duração em segundos; resistência a controle reduz o tempo. Quebra ao receber dano.',
+      { d: 3.5, unit: 's' }),
+    armorBreak: em('negativo',
+      'Quebra a armadura do alvo, reduzindo sua proteção contra dano.',
+      'Força em % de redução de defesa/guarda; duração em segundos.',
+      { d: 4, p: 20, unit: '% menos defesa' }),
+    atkSlow: em('negativo',
+      'Deixa os ataques e recargas do alvo mais lentos.',
+      'Força em % de lentidão de ataque; duração em segundos.',
+      { d: 4, p: 25, unit: '% mais lento' }),
+    reflect: em('positivo',
+      'Reflete parte do dano recebido de volta ao atacante.',
+      'Força em % do dano recebido refletido; duração em segundos.',
+      { d: 5, p: 20, unit: '% refletido' }),
+    extraHits: em('positivo',
+      'Adiciona golpes extras à próxima habilidade de ataque ou por um período.',
+      'Força = quantidade de golpes extras. Modo: próximo ataque consome ao usar; por tempo dura alguns segundos.',
+      { d: 6, p: 1, min: 1, max: 20, step: 1, unit: 'golpes', mode: 'extraHits' })
   };
 
   T.efDesc = key => (T.EFMETA[key] || {}).desc || '';
@@ -316,7 +392,7 @@
   T.efDefault = key => {
     const meta = T.EFMETA[key];
     if (!meta) return { d: 0, p: 0 };
-    return { d: meta.d == null ? 0 : meta.d, p: meta.p == null ? 0 : meta.p };
+    return { d: meta.d == null ? 0 : meta.d, p: meta.p == null ? 0 : meta.p, attract: meta.attract == null ? 50 : meta.attract };
   };
   T.inferAlvo = s => {
     if (!s || typeof s !== 'object') return 'self';
@@ -325,12 +401,15 @@
     const ef = s.ef || {};
     if (ef.summon) return 'self';
     if (ef.burn || ef.poison || ef.bleed || ef.curse || ef.paralyze || ef.slow ||
-        ef.push || ef.pull || ef.trap || Object.keys(T.FIELD_EF).some(k => ef[k])) {
+        ef.push || ef.pull || ef.trap || ef.stun || ef.silence || ef.blind ||
+        ef.root || ef.fear || ef.weak || ef.vuln || ef.wound || ef.sleep ||
+        ef.armorBreak || ef.atkSlow || ef.confuse || ef.mad ||
+        Object.keys(T.FIELD_EF).some(k => ef[k])) {
       return 'enemy';
     }
     if (s.cat === 'buff' || ef.heal || ef.shield || ef.power || ef.crit ||
         ef.haste || ef.move || ef.dodge || ef.drain || ef.rage || ef.guard ||
-        ef.regen || ef.cleanse || ef.wall || ef.totem) {
+        ef.regen || ef.cleanse || ef.wall || ef.totem || ef.mirror || ef.reflect || ef.extraHits) {
       return ef.area ? 'ally' : 'self';
     }
     return 'self';
@@ -340,12 +419,14 @@
   // usam os números escolhidos pelo jogador.
   T.efCfg = (s, key) => {
     const meta = T.EFMETA[key];
-    if (!meta) return { d: 0, p: 0, c: 100, legacy: false };
+    if (!meta) return { d: 0, p: 0, c: 100, legacy: false, attract: 50 };
     const def = T.efDefault(key);
     const raw = s && s.efv && s.efv[key];
     const extra = {
       mode: meta.mode ? (T.EFMODE[meta.mode] || {})[raw && raw.mode] ? raw.mode : Object.keys(T.EFMODE[meta.mode] || {})[0] : '',
-      stat: raw && T.CMODS[raw.stat] ? raw.stat : ''
+      stat: raw && T.CMODS[raw.stat] ? raw.stat : '',
+      base: Object.hasOwn(T.CMODS, raw && raw.base) ? raw.base : (Object.hasOwn(T.CMODS, s && s.base) ? s.base : 'atk'),
+      attract: meta.attract == null ? undefined : Math.max(1, Math.min(100, Math.round(T.num(raw && raw.attract, def.attract == null ? 50 : def.attract))))
     };
     if (raw && typeof raw === 'object' &&
         (Object.hasOwn(raw, 'd') || Object.hasOwn(raw, 'p') || Object.hasOwn(raw, 'c'))) {
@@ -417,9 +498,10 @@
       mire: `Atoleiro local: raio ${p}, dura ${d}s.`,
       siphon: `Dreno de vida: raio ${p}, dura ${d}s.`,
       vortex: `Vórtice de sucção: raio ${p}, puxa por ${d}s.`,
-      wall: `Barreira: tamanho ${p}, dura ${d}s. Bloqueia movimento e projéteis.`,
-      trap: `Armadilha: raio ${p}, armada por ${d}s. Explode ao pisar.`,
-      totem: `Totem: raio ${p}, dura ${d}s. Efeito periódico na área.`,
+      wall: `Barreira: tamanho ${p}, dura ${d}s. Bloqueia movimento e projéteis. Atratividade ${Math.round(c.attract ?? 35)}.`,
+      trap: `Armadilha: raio ${p}, armada por ${d}s. Explode ao pisar. Atratividade ${Math.round(c.attract ?? 45)}.`,
+      totem: `Totem: raio ${p}, dura ${d}s. Efeito periódico na área. Atratividade ${Math.round(c.attract ?? 55)}.`,
+      mirror: `Espelho: tamanho ${p}, dura ${d}s. Reflete projéteis de volta. Atratividade ${Math.round(c.attract ?? 35)}.`,
       pierce: p > 0 ? `Atravessa até ${p} inimigo(s); some em paredes.` : 'Atravessa inimigos sem limite; some em paredes.',
       bounce: `Ricocheteia em paredes até ${Math.round(c.p)} vez(es); some no inimigo.`,
       homing: `Projétil teleguiado com ${Math.round(c.p)}% de intensidade (alcance ${Math.round(c.d)}px).`,
@@ -429,7 +511,22 @@
       rune: `Runa sob o alvo: raio ${Math.round(c.p)}, dispara em ${(c.d || 0).toFixed(1)}s.`,
       confuse: `Confunde o alvo por ${d}s: ele bate em si mesmo.`,
       mad: `Enlouquece o alvo por ${d}s: ele ataca os próprios aliados.`,
-      critFx: `Crítico especial: ${T.EFMODE.critFx[c.mode] || 'dano'} com ${Math.round(c.p)}% de chance (${Math.round(c.d)}% de força).`
+      critFx: `Crítico especial: ${T.EFMODE.critFx[c.mode] || 'dano'} com ${Math.round(c.p)}% de chance (${Math.round(c.d)}% de força).`,
+      stun: `Atordoa por ${d}s.`,
+      silence: `Silencia por ${d}s: sem habilidades.`,
+      blind: `Cega por ${d}s: ${p}% de chance de errar ataques.`,
+      root: `Enraíza por ${d}s: não pode se mover.`,
+      fear: `Amedronta por ${d}s: o alvo foge.`,
+      weak: `Enfraquece por ${d}s: -${p}% de dano causado.`,
+      vuln: `Vulnerável por ${d}s: +${p}% de dano recebido.`,
+      wound: `Ferida grave por ${d}s: -${p}% de cura recebida.`,
+      sleep: `Dorme por ${d}s (acorda ao receber dano).`,
+      armorBreak: `Quebra-armadura por ${d}s: -${p}% de defesa.`,
+      atkSlow: `Lentidão de ataque por ${d}s: -${p}% de velocidade de ataque.`,
+      reflect: `Reflete ${p}% do dano recebido por ${d}s.`,
+      extraHits: c.mode === 'time'
+        ? `+${Math.round(c.p)} golpe(s) extra(s) por ${d}s.`
+        : `+${Math.round(c.p)} golpe(s) extra(s) no próximo ataque.`
     };
     const text = texts[key] || meta.desc;
     return c.c < 100 ? text + ` Chance: ${Math.round(c.c)}%.` : text;
@@ -459,6 +556,7 @@
     rngMin: 20, rngMax: 600,
     pspdMin: 60, pspdMax: 900,
     radMin: 20, radMax: 300,
+    psizeMin: 0.3, psizeMax: 4,
     // Número de golpes sem teto: qualquer inteiro positivo é aceito. `Infinity`
     // aqui significa "sem máximo" — a interface não escreve um atributo max.
     hitsMin: 1, hitsMax: Infinity,
@@ -547,7 +645,20 @@
     regen: ['💚', 'Regeneração', '#86efac'],
     cleanse: ['✨', 'Purificação', '#c4b5fd'],
     confuse: ['😵', 'Confusão', '#f0abfc'],
-    mad: ['🤪', 'Loucura', '#f472b6']
+    mad: ['🤪', 'Loucura', '#f472b6'],
+    stun: ['💫', 'Atordoado', '#fde68a'],
+    silence: ['🔇', 'Silêncio', '#94a3b8'],
+    blind: ['🙈', 'Cegueira', '#64748b'],
+    root: ['🌿', 'Enraizamento', '#65a30d'],
+    fear: ['😱', 'Medo', '#c084fc'],
+    weak: ['🥀', 'Fraqueza', '#fda4af'],
+    vuln: ['💔', 'Vulnerável', '#fb7185'],
+    wound: ['🩹', 'Ferida grave', '#dc2626'],
+    sleep: ['💤', 'Sono', '#818cf8'],
+    armorBreak: ['🪓', 'Quebra-armadura', '#f59e0b'],
+    atkSlow: ['🐢', 'Lentidão de ataque', '#a78bfa'],
+    reflect: ['🪞', 'Reflexo', '#67e8f9'],
+    extraHits: ['➕', 'Golpes extras', '#fbbf24']
   };
   T.ORD = {
     def: '🛡 Defender', ret: '↩ Recuar', atk: '⚔ Atacar',
@@ -617,10 +728,11 @@
   // Roguelike do Infinito: inimigos fracos no começo, escalam devagar, deixam
   // energia que vira XP da run. A cada nível, o jogador escolhe uma melhoria.
   T.INFINITE = {
-    spawnStart: 3.2,
-    spawnMin: 0.75,
-    spawnRamp: 150,
-    jitter: 0.3,
+    // Calamidade: inimigos fracos, mas a arena não fica vazia.
+    spawnStart: 1.1,
+    spawnMin: 0.35,
+    spawnRamp: 70,
+    jitter: 0.2,
     maxFoes: 16,
     baseHp: 0.28,
     baseAtk: 0.28,
@@ -649,7 +761,19 @@
     { id: 'energy', icon: '✨', n: 'Coletor de Energia', desc: '+10% energia ganha.', max: 4, apply: m => { m.energy += 0.10; } },
     { id: 'regen', icon: '🌿', n: 'Regeneração', desc: 'Recupera 0,5% da vida máxima a cada 3s.', max: 3, apply: m => { m.regen += 0.005; } },
     { id: 'area', icon: '💣', n: 'Impacto Amplo', desc: '+8% área/alcance das habilidades.', max: 3, apply: m => { m.area += 0.08; } },
-    { id: 'thorns', icon: '🌵', n: 'Espinhos', desc: 'Reflete 5% do dano recebido.', max: 3, apply: m => { m.thorns += 0.05; } }
+    { id: 'thorns', icon: '🌵', n: 'Espinhos', desc: 'Reflete 5% do dano recebido.', max: 3, apply: m => { m.thorns += 0.05; } },
+    { id: 'pierce', icon: '🏹', n: 'Chumbo Rompedor', desc: '+1 penetração nos projéteis.', max: 3, apply: m => { m.projPierce += 1; } },
+    { id: 'bounce', icon: '🔁', n: 'Ricochete Mágico', desc: '+1 quique nos projéteis.', max: 2, apply: m => { m.projBounce += 1; } },
+    { id: 'chain', icon: '⚡', n: 'Corrente Arcana', desc: '+1 salto nos projéteis e +30 de alcance.', max: 2, apply: m => { m.projChain += 1; m.projChainRadius += 30; } },
+    { id: 'homing', icon: '🎯', n: 'Mira Guiada', desc: '+15% de perseguição e +60 de alcance nos projéteis.', max: 3, apply: m => { m.projHoming += 0.15; m.projHomingRange += 60; } },
+    { id: 'velocity', icon: '🚀', n: 'Pólvora Arcana', desc: '+12% na velocidade dos projéteis.', max: 3, apply: m => { m.projSpeed += 0.12; } },
+    { id: 'execute', icon: '🩸', n: 'Sentença de Sangue', desc: '+8% de dano e +2% de crítico contra alvos com menos de 50% de vida.', max: 3, apply: m => { m.execBonus += 0.08; m.execCrit += 2; } },
+    { id: 'fury', icon: '😤', n: 'Fúria do Ferido', desc: '+10% de dano quanto menos vida você tiver.', max: 3, apply: m => { m.huntBonus += 0.10; } },
+    { id: 'siphon', icon: '🧪', n: 'Sifão Vital', desc: '+1,5% de roubo de vida e +0,3% de regeneração.', max: 3, apply: m => { m.vamp += 0.015; m.regen += 0.003; } },
+    { id: 'ward', icon: '🔮', n: 'Guarda Encantada', desc: '+6 de escudo ao abater e +2% de esquiva.', max: 3, apply: m => { m.shieldKill += 6; m.dod += 2; } },
+    { id: 'grimoire', icon: '📖', n: 'Grimório Aberto', desc: '-6% de recarga e +6% de área/alcance.', max: 3, apply: m => { m.cdr += 0.06; m.area += 0.06; } },
+    { id: 'vitality', icon: '💚', n: 'Vitalidade Arcana', desc: '+10% de vida, +2% de esquiva e cura 6%.', max: 3, apply: m => { m.hp += 0.10; m.dod += 2; m.healPct += 0.06; } },
+    { id: 'focus', icon: '👁️', n: 'Foco do Caçador', desc: '+4% de crítico e +4% de dano.', max: 4, apply: m => { m.crit += 4; m.atk += 0.04; } }
   ];
 
   // Batalha de chefe: chefe grande no centro, evolui a cada vitória do jogador.
@@ -787,7 +911,8 @@
 
   const skill = (n, cat, mode, ef, mult, cd, extra) => Object.assign({
     n, cat, mode, ef, mult, cd,
-    rng: 150, pspd: 230, rad: 65,
+    base: 'atk', // atributo base do dano
+    rng: 150, pspd: 230, rad: 65, psize: 1,
     hits: 1, gap: 0.4, // ataques podem repetir o golpe antes da recarga
     castSprite: '', // troca o boneco enquanto o golpe é preparado/desferido
     sprite: ''      // imagem do projétil ( habilidades 'proj' )
@@ -832,7 +957,9 @@
     s.rng = T.clamp(s.rng == null ? 150 : s.rng, R.rngMin, R.rngMax);
     s.pspd = T.clamp(s.pspd == null ? 230 : s.pspd, R.pspdMin, R.pspdMax);
     s.rad = T.clamp(s.rad == null ? 60 : s.rad, R.radMin, R.radMax);
+    s.psize = T.clamp(s.psize == null ? 1 : s.psize, R.psizeMin, R.psizeMax);
     s.mode = Object.hasOwn(T.SMODE, s.mode) ? s.mode : '';
+    s.base = Object.hasOwn(T.CMODS, s.base) ? s.base : 'atk';
     // Buff/debuff não têm projétil nem alcance: funcionam no alvo escolhido.
     if (s.cat === 'buff' || s.cat === 'debuff') s.mode = '';
     // Sequência só existe em ataques. Fora deles o multiplicador da habilidade
@@ -854,9 +981,11 @@
       if (!s.ef[k]) return;
       const meta = T.EFMETA[k];
       const given = rawEfv[k];
-      if (!given || typeof given !== 'object' ||
-          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p') && !Object.hasOwn(given, 'c'))) return;
-      const cfg = T.efCfg({ ef: s.ef, efv: rawEfv, mult: s.mult, cat: s.cat }, k);
+      const hasCustom = given && typeof given === 'object' &&
+        (Object.hasOwn(given, 'd') || Object.hasOwn(given, 'p') || Object.hasOwn(given, 'c') ||
+         Object.hasOwn(given, 'base') || Object.hasOwn(given, 'mode') || Object.hasOwn(given, 'stat'));
+      if (!hasCustom) return;
+      const cfg = T.efCfg({ ef: s.ef, efv: rawEfv, mult: s.mult, cat: s.cat, base: s.base }, k);
       const finite = (v, fallback) => {
         const n = +v;
         return Number.isFinite(n) ? n : fallback;
@@ -870,6 +999,7 @@
         out.mode = cfg.mode;
       }
       if (cfg.stat && T.CMODS[cfg.stat]) out.stat = cfg.stat;
+      if (T.CMODS[cfg.base]) out.base = cfg.base;
       s.efv[k] = out;
     });
     // Sem configuração explícita, mantém o fallback dos campeões antigos.
@@ -1124,6 +1254,7 @@
     if (u.stealT > now) out.push('drain');
     if (u.drT > now) out.push('guard');
     if (u.regenT > now) out.push('regen');
+    if ((u.extraHitsT || 0) > now || (u.extraHitsNext || 0) > 0) out.push('extraHits');
     if (u.confusT > now) out.push('confuse');
     if (u.madT > now) out.push('mad');
     return out;

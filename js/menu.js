@@ -3,17 +3,47 @@
   'use strict';
 
   function card(c) {
-    const on = T.pickNames.includes(c.n);
+    const idx = T.pickNames.indexOf(c.n);
+    const on = idx >= 0;
+    const full = !on && T.pickNames.length >= 3;
     const tag = T.tagOv[c.n] || c.tag;
     const skillIcons = (c.sks || []).map(s => (T.TIER[s.tier] || T.TIER.normal).icon).join('') || '—';
     const cloud = c.id ? '<span class="chip cloud" title="Na nuvem">☁️</span>' : '';
-    return `<div class="card${on ? ' on' : ''}" tabindex="0" role="button" aria-pressed="${on}" data-c="${T.esc(c.n)}">` +
-      `${T.av(c)}` +
+    const badge = on
+      ? `<span class="pick-badge" title="No time — posição ${idx + 1}">✓ ${idx + 1}º</span>`
+      : '';
+    return `<div class="card${on ? ' on' : ''}${full ? ' locked' : ''}" tabindex="0" role="button" aria-pressed="${on}" data-c="${T.esc(c.n)}">` +
+      `${badge}${T.av(c)}` +
       `<b style="color:${T.TY[c.t]}">${T.esc(c.n)}</b><small>${T.TN[c.t]} · ${T.FN[c.f]}</small>` +
       `<small>${T.RN[c.r]} · nível ${T.lvlOf(c)}/${T.LVLMAX}</small>` +
       `<small>${T.PN[c.p] || T.esc(c.p)} · ${skillIcons}</small>` +
       `${cloud}<span class="chip tag" data-tag="${T.esc(c.n)}" role="button" tabindex="0" aria-label="Trocar etiqueta de ${T.esc(c.n)}">${T.TE[tag]} ${T.TAGN[tag] || tag}</span>` +
       `</div>`;
+  }
+
+  // Barra fixa com os campeões escolhidos: deixa óbvio quem está no time.
+  function renderTeamBar() {
+    const tb = T.$('#teambar');
+    if (!tb) return;
+    const picks = T.pickNames.map(n => T.byName(n)).filter(Boolean);
+    let html = '';
+    for (let i = 0; i < 3; i++) {
+      const c = picks[i];
+      if (!c) {
+        html += `<div class="tslot empty"><span class="tnum">${i + 1}</span><span class="tph">＋</span><span class="tname">Vazio</span></div>`;
+        continue;
+      }
+      const face = c.sprite && T.OKIMG && T.OKIMG.test(c.sprite)
+        ? `<img src="${c.sprite}" alt="">`
+        : T.esc((c.n || '?')[0]);
+      html += `<button class="tslot filled" data-unpick="${T.esc(c.n)}" title="Remover ${T.esc(c.n)} do time">` +
+        `<span class="tnum">${i + 1}</span>` +
+        `<span class="tav" style="background:${T.TY[c.t] || '#9ca3af'}">${face}</span>` +
+        `<span class="tname">${T.esc(c.n)}</span>` +
+        `<span class="tx" aria-hidden="true">✕</span>` +
+        `</button>`;
+    }
+    tb.innerHTML = html;
   }
 
   const MODE_DESC = {
@@ -73,6 +103,7 @@
       T.pickNames = T.pickNames.filter(n => allowed.has(n));
     }
     T.$('#cnt').textContent = T.pickNames.length + '/3 escolhidos · ' + roster.length + ' campeões no elenco';
+    renderTeamBar();
 
     const empty = !roster.length;
     const hint = T.$('#empty');
@@ -186,6 +217,16 @@
       if (!pick) return;
       e.preventDefault();
       pick.click();
+    });
+  }
+
+  const tb = T.$('#teambar');
+  if (tb) {
+    tb.addEventListener('click', e => {
+      const slot = e.target.closest('[data-unpick]');
+      if (!slot) return;
+      T.addPick(slot.dataset.unpick);
+      T.renderMenu();
     });
   }
 

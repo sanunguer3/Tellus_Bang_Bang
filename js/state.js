@@ -14,6 +14,7 @@
   const KEY_ZOOM = 'tbb_zoom';
   const KEY_NOFX = 'tbb_nofx';
   const KEY_FXSCALE = 'tbb_fxscale';
+  const KEY_PROJSCALE = 'tbb_projscale';
   const KEY_CAMTARGET = 'tbb_camtarget';
   const KEY_NICK = 'tbb_nick';
   const KEY_HIST = 'tbb_hist';
@@ -169,6 +170,9 @@
   T.fxScale = Number(T.store.get(KEY_FXSCALE, 1));
   if (!Number.isFinite(T.fxScale)) T.fxScale = 1;
   T.fxScale = T.clamp(T.fxScale, 0.5, 1.8);
+  T.projScale = Number(T.store.get(KEY_PROJSCALE, 1));
+  if (!Number.isFinite(T.projScale)) T.projScale = 1;
+  T.projScale = T.clamp(T.projScale, 0.5, 3);
   const savedCamTarget = T.store.get(KEY_CAMTARGET, 'lider');
   T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(savedCamTarget) ? savedCamTarget : 'lider';
   T.audioMuted = T.store.get(KEY_AUDIO_MUTED, false) === true;
@@ -394,6 +398,9 @@
     T.fxScale = Number(T.store.get(KEY_FXSCALE, 1));
     if (!Number.isFinite(T.fxScale)) T.fxScale = 1;
     T.fxScale = T.clamp(T.fxScale, 0.5, 1.8);
+    T.projScale = Number(T.store.get(KEY_PROJSCALE, 1));
+    if (!Number.isFinite(T.projScale)) T.projScale = 1;
+    T.projScale = T.clamp(T.projScale, 0.5, 3);
     const savedCamTarget = T.store.get(KEY_CAMTARGET, 'lider');
     T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(savedCamTarget) ? savedCamTarget : 'lider';
     T.audioMuted = T.store.get(KEY_AUDIO_MUTED, false) === true;
@@ -504,6 +511,7 @@
     zoom: T.zoom,
     noFx: T.noFx,
     fxScale: T.fxScale,
+    projScale: T.projScale,
     camTarget: T.camTarget,
     audioMuted: T.audioMuted,
     audioVol: T.audioVol,
@@ -549,6 +557,10 @@
     if (data.fxScale != null) {
       const fs = Number(data.fxScale);
       if (Number.isFinite(fs)) T.fxScale = T.clamp(fs, 0.5, 1.8);
+    }
+    if (data.projScale != null) {
+      const ps = Number(data.projScale);
+      if (Number.isFinite(ps)) T.projScale = T.clamp(ps, 0.5, 3);
     }
     if (['lider', 'baixo', 'perto', 'centro'].includes(data.camTarget)) T.camTarget = data.camTarget;
     if (data.audioMuted != null) T.audioMuted = data.audioMuted === true;
@@ -630,6 +642,7 @@
     T.store.set(KEY_ZOOM, T.zoom);
     T.store.set(KEY_NOFX, T.noFx);
     T.store.set(KEY_FXSCALE, T.fxScale);
+    T.store.set(KEY_PROJSCALE, T.projScale);
     T.store.set(KEY_CAMTARGET, T.camTarget);
     T.store.set(KEY_AUDIO_MUTED, T.audioMuted);
     T.store.set(KEY_AUDIO_VOL, T.audioVol);
@@ -685,6 +698,7 @@
     T.store.set(KEY_ZOOM, T.zoom);
     T.store.set(KEY_NOFX, T.noFx);
     T.store.set(KEY_FXSCALE, T.fxScale);
+    T.store.set(KEY_PROJSCALE, T.projScale);
     T.store.set(KEY_CAMTARGET, T.camTarget);
     T.store.set(KEY_AUDIO_MUTED, T.audioMuted);
     T.store.set(KEY_AUDIO_VOL, T.audioVol);
@@ -747,6 +761,13 @@
     return T.fxScale;
   };
 
+  T.setProjScale = value => {
+    const v = Number(value);
+    T.projScale = T.clamp(Number.isFinite(v) ? v : 1, 0.5, 3);
+    T.saveSettings();
+    return T.projScale;
+  };
+
   T.setCamTarget = target => {
     T.camTarget = ['lider', 'baixo', 'perto', 'centro'].includes(target) ? target : 'lider';
     T.saveSettings();
@@ -771,7 +792,7 @@
     const halfH = T.ch / (2 * T.sc);
     // Mesmo com a arena inteira visível há uma folga pequena para o arraste
     // sempre responder, sem deixar o cenário sair da área desenhada.
-    const slack = CZ.panSlack || 0;
+    const slack = (T.CAM_ZOOM || {}).panSlack || 0;
     const limX = Math.max(slack, R - halfW);
     const limY = Math.max(slack, R - halfH);
     T.panX = T.clamp((T.panX || 0) + dx / T.sc, -limX, limX);
@@ -848,8 +869,17 @@
     ['home', 'help', 'menu', 'ed', 'edform', 'g', 'hist', 'hrogue', 'hchefe', 'hsurv', 'hloja', 'hcolecao', 'pvp'].forEach(name => {
       const el = T.$('#' + name);
       if (!el) return;
-      el.style.display = name === id ? ((name === 'home' || name === 'g') ? 'flex' : 'block') : 'none';
-      el.setAttribute('aria-hidden', name === id ? 'false' : 'true');
+      const show = name === id;
+      el.style.display = show ? ((name === 'home' || name === 'g') ? 'flex' : 'block') : 'none';
+      el.setAttribute('aria-hidden', show ? 'false' : 'true');
+      if (show) {
+        el.classList.remove('screen-enter');
+        // force reflow to restart animation
+        void el.offsetWidth;
+        el.classList.add('screen-enter');
+      } else {
+        el.classList.remove('screen-enter');
+      }
     });
     T.screen = id;
     if (id !== 'g' && T.hideTip) T.hideTip();
@@ -897,12 +927,15 @@
         updated++;
         continue;
       }
-      const byName = T.RO.find(r => r.n.toLowerCase() === c.n.toLowerCase());
-      if (byName) {
-        // Campeão local com mesmo nome: preserva o conteúdo e marca como publicado.
-        if (!byName.id) {
-          byName.id = c.id;
-          byName.dono = c.dono;
+      const nameIdx = T.RO.findIndex(r => r.n.toLowerCase() === c.n.toLowerCase());
+      if (nameIdx >= 0) {
+        // Mesmo nome no cache local: a ficha da nuvem é a fonte da verdade.
+        // Preservar o build local fazia todos os campeões publicados herdarem
+        // o nível/up do jogador, em vez de manter o build de cada um.
+        const local = T.RO[nameIdx];
+        if (local.id !== c.id || local.lvl !== c.lvl || local.xp !== c.xp ||
+            JSON.stringify(local.up) !== JSON.stringify(c.up)) {
+          T.RO[nameIdx] = c;
           updated++;
         }
         continue;

@@ -256,11 +256,13 @@
     const list = pool();
     const roster = $('#pvproster');
     if (roster) {
-      roster.innerHTML = list.length ? list.map(c =>
-        `<div class="card${picks.includes(c.n) ? ' on' : ''}" tabindex="0" role="button" aria-pressed="${picks.includes(c.n)}" data-pvp="${T.esc(c.n)}">` +
-        T.av(c) + `<b style="color:${T.TY[c.t] || ''}">${T.esc(c.n)}</b>` +
-        `<small>${T.TN[c.t] || ''} · nível ${T.lvlOf(c)}/${T.LVLMAX}</small></div>`
-      ).join('') : '<p class="hint">Nenhum campeão disponível para esta regra. Use outra regra ou importe campeões da nuvem.</p>';
+      roster.innerHTML = list.length ? list.map(raw => {
+        // Mostra o nível que será usado na luta, não o build cru do cache.
+        const c = normalizeLevel(raw) || raw;
+        return `<div class="card${picks.includes(raw.n) ? ' on' : ''}" tabindex="0" role="button" aria-pressed="${picks.includes(raw.n)}" data-pvp="${T.esc(raw.n)}">` +
+          T.av(c) + `<b style="color:${T.TY[c.t] || ''}">${T.esc(c.n)}</b>` +
+          `<small>${T.TN[c.t] || ''} · nível ${T.lvlOf(c)}/${T.LVLMAX}</small></div>`;
+      }).join('') : '<p class="hint">Nenhum campeão disponível para esta regra. Use outra regra ou importe campeões da nuvem.</p>';
     }
     if ($('#pvpselected')) {
       $('#pvpselected').innerHTML = picks.length
@@ -356,8 +358,9 @@
       overTxt: G.over || '',
       winner: G.winner == null ? -1 : G.winner,
       us: G.us.map(unitSnap),
-      haz: (G.haz || []).map(h => ({ uid: h.uid, ownerId: h.ownerId, x: +h.x.toFixed(1), y: +h.y.toFixed(1), r: +h.r.toFixed(1), type: h.type, born: +h.born.toFixed(2), life: +h.life.toFixed(2), made: !!h.made, team: h.team == null ? -1 : h.team })),
-      objs: (G.objs || []).map(o => ({ uid: o.uid, ownerId: o.ownerId, team: o.team, type: o.type, x: +o.x.toFixed(1), y: +o.y.toFixed(1), r: +o.r.toFixed(1), hp: +o.hp.toFixed(1), hpM: +o.hpM.toFixed(1), born: +o.born.toFixed(2), life: +o.life.toFixed(2), armed: !!o.armed, sCat: o.sCat || 'outro', alvo: o.alvo || 'self', ownerAtk: +(o.ownerAtk || 10).toFixed(1) }))
+      haz: (G.haz || []).map(h => ({ uid: h.uid, ownerId: h.ownerId, x: +h.x.toFixed(1), y: +h.y.toFixed(1), r: +h.r.toFixed(1), type: h.type, born: +h.born.toFixed(2), life: +h.life.toFixed(2), made: !!h.made, team: h.team == null ? -1 : h.team, skillZone: !!h.skillZone, zoneAlvo: h.zoneAlvo || 'enemy', castTeam: h.castTeam == null ? -1 : h.castTeam })),
+      objs: (G.objs || []).map(o => ({ uid: o.uid, ownerId: o.ownerId, team: o.team, type: o.type, x: +o.x.toFixed(1), y: +o.y.toFixed(1), r: +o.r.toFixed(1), hp: +o.hp.toFixed(1), hpM: +o.hpM.toFixed(1), born: +o.born.toFixed(2), life: +o.life.toFixed(2), armed: !!o.armed, sCat: o.sCat || 'outro', alvo: o.alvo || 'self', ownerAtk: +(o.ownerAtk || 10).toFixed(1) })),
+      marks: (G.marks || []).slice(-12).map(m => ({ id: m.id, x: +m.x.toFixed(1), y: +m.y.toFixed(1), team: m.team == null ? 0 : m.team, born: +m.born.toFixed(2), untilT: +(m.untilT || 0).toFixed(2) }))
     };
     broadcast(snap);
   }
@@ -384,8 +387,11 @@
       if (s.respawn) u.respawnAt = s.respawn;
       u.aimFace = s.face || u.aimFace;
     });
-    if (Array.isArray(msg.haz)) G.haz = msg.haz.map(h => ({ uid: h.uid, ownerId: h.ownerId, x: h.x, y: h.y, r: h.r, type: h.type, born: h.born, life: h.life, made: !!h.made, team: h.team }));
+    if (Array.isArray(msg.haz)) G.haz = msg.haz.map(h => ({ uid: h.uid, ownerId: h.ownerId, x: h.x, y: h.y, r: h.r, type: h.type, born: h.born, life: h.life, made: !!h.made, team: h.team, skillZone: !!h.skillZone, zoneAlvo: h.zoneAlvo || 'enemy', castTeam: h.castTeam == null ? -1 : h.castTeam }));
     if (Array.isArray(msg.objs)) G.objs = msg.objs.map(o => ({ uid: o.uid, ownerId: o.ownerId, team: o.team, type: o.type, x: o.x, y: o.y, r: o.r, hp: o.hp, hpM: o.hpM, born: o.born, life: o.life, made: true, tickCd: 0, armed: !!o.armed, sCat: o.sCat || 'outro', alvo: o.alvo || 'self', ownerAtk: o.ownerAtk || 10 }));
+    if (Array.isArray(msg.marks)) {
+      G.marks = msg.marks.map(m => ({ id: m.id, x: m.x, y: m.y, team: m.team == null ? 0 : m.team, born: m.born || performance.now(), untilT: m.untilT || 0 }));
+    }
     if (msg.over && !G.over) {
       G.over = msg.overTxt || 'Fim de jogo';
       G.overAt = G.T;
@@ -779,11 +785,11 @@
     return true;
   }
 
-  function sendWish(unitId, x, y) {
+  function sendWish(unitId, x, y, markId) {
     const G = T.G;
     if (!G || !G.pvp) return false;
-    if (isHost()) { applyRemoteWish({ unitId, x, y }); return true; }
-    send(hostConn, { type: 'wish', uid: me(), unitId, x, y });
+    if (isHost()) { applyRemoteWish({ unitId, x, y, markId }); return true; }
+    send(hostConn, { type: 'wish', uid: me(), unitId, x, y, markId });
     return true;
   }
 
@@ -801,7 +807,7 @@
     if (!G || !msg) return;
     const u = G.us.find(x => x.id === msg.unitId);
     if (!u || !u.alive) return;
-    applyWishDirect(u, msg.x, msg.y);
+    applyWishDirect(u, msg.x, msg.y, msg.markId);
   }
 
   function applyCmdDirect(u, kind, target) {
@@ -821,13 +827,14 @@
     return true;
   }
 
-  function applyWishDirect(u, x, y) {
+  function applyWishDirect(u, x, y, markId) {
     const G = T.G;
     if (!G || G.over || G.phase !== 'fight') return false;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     const R = (G.R || G.R0) * 0.92;
     const d = Math.hypot(x, y);
     const k = d > R ? R / d : 1;
+    T.addMoveMark(x * k, y * k, u.team, markId);
     u.wish = { x: x * k, y: y * k, t: G.T + 5, strength: 0.34, arrive: 28 };
     return true;
   }

@@ -205,7 +205,7 @@
 
     const prep = G.phase === 'prep';
     const leader = own[T.selI];
-    const busy = !!leader && (!!leader.o || leader.paraT > G.T || G.T < (leader.cmdLock || 0));
+    const busy = !!leader && (!!leader.o || leader.paraT > G.T || (leader.stunT || 0) > G.T || (leader.sleepT || 0) > G.T || (leader.fearT || 0) > G.T || G.T < (leader.cmdLock || 0));
     COMMANDS.forEach(([id, kind]) => {
       const btn = T.$(id);
       if (!btn) return;

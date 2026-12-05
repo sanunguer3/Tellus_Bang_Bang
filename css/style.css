@@ -403,6 +403,100 @@ input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
 .card small { display: block; }
 .card b { display: block; padding-right: 62px; }
 
+/* Escolha do time: estado selecionado bem evidente + barra de escolhidos. */
+.pick-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--ac);
+  color: #10231a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .02em;
+  box-shadow: 0 3px 10px rgba(0,0,0,.28);
+  pointer-events: none;
+}
+.card.on {
+  transform: translateY(-2px) scale(1.015);
+  border-color: var(--ac);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ac) 55%, transparent),
+    0 0 26px color-mix(in srgb, var(--ac) 25%, transparent),
+    var(--shadow);
+}
+.card.on::after {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ac) 65%, transparent);
+  opacity: .9;
+}
+.card.on b { text-shadow: 0 0 12px color-mix(in srgb, var(--ac) 55%, transparent); }
+.card.locked { opacity: .48; filter: saturate(.5); }
+.card.locked:hover { transform: none; }
+#ro { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); }
+#ro .card .av { width: 42px; height: 42px; font-size: 17px; }
+#ro .card b { padding-right: 74px; font-size: 15px; }
+
+.teambar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tslot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 99px;
+  border: 2px solid color-mix(in srgb, var(--bd) 70%, var(--ac) 30%);
+  background: color-mix(in srgb, var(--card) 80%, var(--bg));
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.tslot.filled:hover { border-color: var(--ac); }
+.tslot.empty {
+  border-style: dashed;
+  color: var(--mut);
+  background: transparent;
+  cursor: default;
+}
+.tslot .tnum {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ac) 25%, var(--card));
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 800;
+  flex: none;
+}
+.tslot .tav {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #2f3d35;
+  font-weight: 800;
+  border: 2px solid rgba(255,255,255,.7);
+  flex: none;
+}
+.tslot .tav img { width: 100%; height: 100%; object-fit: cover; }
+.tslot .tph { font-size: 18px; line-height: 1; opacity: .7; }
+.tslot .tname { font-weight: 700; font-size: 13px; white-space: nowrap; }
+.tslot .tx { font-size: 11px; opacity: .55; font-weight: 700; }
+.tslot.filled:hover .tx { opacity: 1; color: var(--danger); }
+
 .avw { float: right; display: flex; gap: 3px; align-items: center; }
 .av {
   width: 32px;
@@ -1018,6 +1112,76 @@ canvas {
   pointer-events: none;
 }
 
+/* Ficha do campeão sob o mouse: canto fixo, sem cobrir o centro da arena. */
+.hovercard {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  width: min(270px, 46%);
+  max-height: 52%;
+  overflow: hidden;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(10, 15, 13, .88);
+  border: 1px solid color-mix(in srgb, var(--ac) 40%, var(--bd));
+  color: #eef5ec;
+  font-size: 11px;
+  line-height: 1.35;
+  box-shadow: 0 10px 26px #0008, var(--sheen);
+  backdrop-filter: blur(7px);
+  pointer-events: none;
+}
+.hovercard[hidden] { display: none; }
+.hc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.hc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.hc-top b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-lvl {
+  font-size: 10px;
+  color: #a7b8aa;
+  flex: none;
+}
+.hc-hp {
+  height: 6px;
+  border-radius: 99px;
+  background: #0006;
+  overflow: hidden;
+  margin: 3px 0;
+}
+.hc-hp i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+.hc-hp-t {
+  font-size: 10px;
+  color: #a7b8aa;
+  margin-bottom: 5px;
+}
+.hc-info { font-size: 10.5px; }
+.hc-info small { color: #b9c7bb; }
+@media (max-width: 720px) {
+  .hovercard { width: min(220px, 58%); font-size: 10px; max-height: 44%; }
+  .hc-info { font-size: 9.5px; }
+}
+
 #log {
   position: absolute;
   left: 8px;
@@ -1301,6 +1465,14 @@ body.modal-open { overflow: hidden; }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
+}
+
+.screen-enter {
+  animation: screen-enter .22s ease-out both;
+}
+@keyframes screen-enter {
+  from { opacity: 0; transform: translateY(10px) scale(.995); filter: blur(1px); }
+  to { opacity: 1; transform: none; filter: none; }
 }
 
 /* ---- Responsivo ---- */

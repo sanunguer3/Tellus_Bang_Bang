@@ -134,13 +134,9 @@
       if (T.updateHud) T.updateHud();
     }, { passive: false });
 
-    const toArena = e => {
-      const b = cv.getBoundingClientRect();
-      return {
-        x: (e.clientX - b.left - T.cw / 2) / T.sc + (T.camX || 0),
-        y: (e.clientY - b.top - T.ch / 2) / T.sc + (T.camY || 0)
-      };
-    };
+    const toArena = e => T.clientToArena
+      ? T.clientToArena(e)
+      : { x: 0, y: 0 };
 
     cv.addEventListener('pointerdown', e => {
       if (!T.G || T.paused) return;
@@ -191,8 +187,10 @@
         drag.lx = e.clientX;
         drag.ly = e.clientY;
         // O cenário acompanha o cursor: arrastar para a direita move a câmera
-        // para a esquerda.
-        T.panCamera(-dx, -dy);
+        // para a esquerda. Com CSS zoom, converte o delta da tela para o
+        // tamanho lógico do canvas antes de aplicar.
+        const k = T.canvasScale ? T.canvasScale() : 1;
+        T.panCamera(-dx * k, -dy * k);
         e.preventDefault();
         return;
       }

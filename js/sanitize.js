@@ -27,6 +27,7 @@
       n: cl(base.n) || ti.n,
       cat,
       mode,
+      base: Object.hasOwn(T.CMODS, base.base) ? base.base : 'atk',
       alvo: Object.hasOwn(T.SALVO, base.alvo) ? base.alvo : T.inferAlvo(base),
       ef: {},
       efv: {},
@@ -44,6 +45,7 @@
       rng: num(base.rng, T.SKILL_RANGE.rngMin, T.SKILL_RANGE.rngMax, 150),
       pspd: num(base.pspd, T.SKILL_RANGE.pspdMin, T.SKILL_RANGE.pspdMax, 230),
       rad: num(base.rad, T.SKILL_RANGE.radMin, T.SKILL_RANGE.radMax, 60),
+      psize: num(base.psize, T.SKILL_RANGE.psizeMin, T.SKILL_RANGE.psizeMax, 1),
       cd: num(base.cd, T.SKILL_RANGE.cdMin, T.SKILL_RANGE.cdMax, ti.cd),
       castSprite: '',
       sprite: '',
@@ -53,8 +55,11 @@
       if (!base.ef || !base.ef[ef]) return;
       o.ef[ef] = 1;
       const given = base.efv && base.efv[ef];
-      if (!given || typeof given !== 'object' ||
-          (!Object.hasOwn(given, 'd') && !Object.hasOwn(given, 'p') && !Object.hasOwn(given, 'c'))) return;
+      const hasCustom = given && typeof given === 'object' &&
+        (Object.hasOwn(given, 'd') || Object.hasOwn(given, 'p') || Object.hasOwn(given, 'c') ||
+         Object.hasOwn(given, 'base') || Object.hasOwn(given, 'mode') || Object.hasOwn(given, 'stat') ||
+         Object.hasOwn(given, 'attract'));
+      if (!hasCustom) return;
       const meta = T.EFMETA[ef];
       const cfg = T.efCfg(base, ef);
       const finite = (v, fallback) => {
@@ -70,6 +75,8 @@
         o.efv[ef].mode = cfg.mode;
       }
       if (T.CMODS[cfg.stat]) o.efv[ef].stat = cfg.stat;
+      if (T.CMODS[cfg.base]) o.efv[ef].base = cfg.base;
+      if (meta && meta.attract != null) o.efv[ef].attract = Math.max(1, Math.min(100, Math.round(finite(cfg.attract, meta.attract))));
     });
     if (!Object.keys(o.efv).length) delete o.efv;
     if (typeof base.castSprite === 'string' && base.castSprite.length <= MAXIMG && OKIMG.test(base.castSprite)) {

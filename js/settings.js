@@ -50,6 +50,8 @@
               '<input id="setzoom" type="range" min="75" max="240" step="5" aria-label="Zoom da câmera"></label>' +
             '<label class="pause-slider"><span>Tamanho dos efeitos <b id="setfxlbl"></b></span>' +
               '<input id="setfxscale" type="range" min="50" max="180" step="5" aria-label="Tamanho dos efeitos visuais"></label>' +
+            '<label class="pause-slider"><span>Tamanho dos projéteis <b id="setprojlbl"></b></span>' +
+              '<input id="setprojscale" type="range" min="50" max="300" step="5" aria-label="Tamanho dos projéteis"></label>' +
             '<label class="pause-slider"><span>Modo da câmera</span>' +
               '<select id="setcammode" aria-label="Modo da câmera">' +
                 '<option value="fixa">Fixa</option>' +
@@ -99,6 +101,11 @@
     const fv = Math.round((Number(T.fxScale) || 1) * 100);
     if (fx) fx.value = String(fv);
     if (fxLbl) fxLbl.textContent = fv + '%';
+    const proj = T.$('#setprojscale');
+    const projLbl = T.$('#setprojlbl');
+    const pv = Math.round((Number(T.projScale) || 1) * 100);
+    if (proj) proj.value = String(pv);
+    if (projLbl) projLbl.textContent = pv + '%';
     const camMode = T.$('#setcammode');
     if (camMode) camMode.value = T.camMode || 'fixa';
     const camTarget = T.$('#setcamtarget');
@@ -133,6 +140,12 @@
       const applyFx = () => { if (T.setFxScale) T.setFxScale(Number(fx.value) / 100); syncValues(); };
       fx.addEventListener('input', applyFx);
       fx.addEventListener('change', applyFx);
+    }
+    const proj = T.$('#setprojscale');
+    if (proj) {
+      const applyProj = () => { if (T.setProjScale) T.setProjScale(Number(proj.value) / 100); syncValues(); };
+      proj.addEventListener('input', applyProj);
+      proj.addEventListener('change', applyProj);
     }
     const camMode = T.$('#setcammode');
     if (camMode) camMode.addEventListener('change', () => {

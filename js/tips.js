@@ -76,6 +76,23 @@
   const tip = T.$('#tip');
   T.hideTip = () => { if (tip) tip.style.display = 'none'; };
 
+  // Painel fixo no canto da arena: não cobre o meio da luta.
+  const hovercard = T.$('#hovercard');
+  T.hideHover = () => { if (hovercard) hovercard.hidden = true; };
+  const showHover = u => {
+    if (!hovercard) return;
+    if (!u || !u.alive) { hovercard.hidden = true; return; }
+    const hp = Math.max(0, Math.min(1, u.hp / Math.max(1, u.hpM)));
+    const col = T.TC[u.team] || '#38bdf8';
+    hovercard.innerHTML =
+      `<div class="hc-top"><span class="hc-dot" style="background:${col}"></span>` +
+      `<b>${T.esc(u.c.n)}</b><span class="hc-lvl">Nv ${T.lvlOf(u.c)}/${T.LVLMAX}</span></div>` +
+      `<div class="hc-hp"><i style="width:${(hp * 100).toFixed(1)}%;background:${col}"></i></div>` +
+      `<div class="hc-hp-t">${Math.ceil(Math.max(0, u.hp))} / ${Math.round(u.hpM)} vida</div>` +
+      `<div class="hc-info">${T.chTip(u.c)}</div>`;
+    hovercard.hidden = false;
+  };
+
   const showTip = (html, clientX, clientY) => {
     if (!tip || !html) return;
     tip.innerHTML = html;
@@ -96,10 +113,9 @@
 
   T.unitAt = e => {
     if (!T.G) return null;
-    const cv = T.$('#cv');
-    const b = cv.getBoundingClientRect();
-    const x = (e.clientX - b.left - T.cw / 2) / T.sc + (T.camX || 0);
-    const y = (e.clientY - b.top - T.ch / 2) / T.sc + (T.camY || 0);
+    const p = T.clientToArena ? T.clientToArena(e) : { x: 0, y: 0 };
+    const x = p.x;
+    const y = p.y;
     // Quem está mais à frente (y maior) é desenhado por cima e vence o toque;
     // a distância só desempata unidades praticamente na mesma linha.
     let best = null;
@@ -146,14 +162,21 @@
     const t = e.target;
     if (!t.closest) return;
     const el = t.closest('[data-si],[data-u],[data-c],[data-e]') || (t.id === 'cv' ? t : null);
-    if (!el) { T.hideTip(); return; }
+    if (!el) { T.hideTip(); T.hideHover(); return; }
+    if (el.id === 'cv') {
+      // Na arena a ficha fica num canto fixo, fora do centro da luta.
+      showHover(T.unitAt(e));
+      T.hideTip();
+      return;
+    }
+    T.hideHover();
     const html = tipFor(el, e);
     if (html) showTip(html, e.clientX, e.clientY);
     else T.hideTip();
   });
 
-  document.addEventListener('mouseleave', T.hideTip);
-  window.addEventListener('scroll', T.hideTip, true);
+  document.addEventListener('mouseleave', () => { T.hideTip(); T.hideHover(); });
+  window.addEventListener('scroll', () => { T.hideTip(); T.hideHover(); }, true);
 
   // Toque: pressionar e segurar mostra a dica.
   let pressTimer = 0;
@@ -202,7 +225,7 @@
     const modeHelp = {
       historia: 'aventura em estágios: você escolhe 1 campeão comum vindo da nuvem para começar; os demais são comprados na loja com moedas ganhas nas vitórias. A coleção distribui pontos; a cor é comprada na loja e fica travada. Só os três modos da história dão XP e moedas: Aventura (estágios), Calamidade (roguelike de sobrevivência) e Sobrevivência (tempo e inimigos).',
       classico: 'uma batalha por vez. O último time com alguém vivo vence.',
-      infinito: 'roguelike de sobrevivência: inimigos começam fracos, deixam energia para subir de nível e escolher melhorias; mini chefes aparecem de tempos em tempos. A arena não fecha.',
+      infinito: 'roguelike de sobrevivência: inimigos começam fracos, deixam energia para subir de nível e escolher entre mais de 20 melhorias; mini chefes aparecem de tempos em tempos. A arena não fecha.',
       sobrevivencia: 'criaturas fracas (no máximo metade de um campeão comum) chegam por tempo; campeões fortes aparecem de vez em quando e ficam mais comuns com o tempo. A arena não fecha.'
     };
     const modeRows = Object.keys(T.MODES).filter(k => k !== 'historia').map(k =>
@@ -244,7 +267,7 @@
       <p>Na sobrevivência os inimigos comuns são <b>criaturas</b> (zumbis, demônios e criaturas): classes separadas dos campeões, sem nerf por pontos e com no máximo <b>${Math.round(T.BAL.creaturePower * 100)}% da força de um campeão comum</b>. Reforços surgem por tempo: o intervalo começa em ${T.SURVIVAL.spawnStart}s e cai até ${T.SURVIVAL.spawnMin}s. De tempos em tempos um <b>campeão forte</b> entra na arena (a partir de ${T.SURVIVAL.champFirst}s, depois a cada ${T.SURVIVAL.champEvery}s); campeões nunca são gerados por habilidades — só criaturas.</p>
       <h2>Controles e ordens</h2>
       <ul>
-        <li><b>Posicionamento:</b> antes da luta você tem <b>${T.BAL.prepTime}s</b> para arrastar seus campeões pela arena. Use <b>▶ Iniciar agora</b> para começar antes.</li>
+        <li><b>Posicionamento:</b> antes da luta você tem alguns segundos (até <b>${T.BAL.prepTime}s</b>, menos na Calamidade) para arrastar seus campeões pela arena. Use <b>▶ Iniciar agora</b> para começar antes.</li>
         <li><b>Líder (★):</b> só ele recebe ordens. Troque com <b>A/D</b>, <b>1–4</b> ou tocando no cartão do time.</li>
         <li><b>J/K/L/U/I/O</b> ou os botões: Defender, Recuar, Livre, Atacar, Finalizar, Focar.</li>
         <li><b>Uma ordem por vez:</b> enquanto a ordem atual durar, os outros comandos ficam bloqueados. <b>Livre</b> é a exceção: ela cancela a ordem ativa.</li>
